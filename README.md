@@ -130,7 +130,12 @@ flags. Counts describe the underlying evidence before truncation. No host
 or repository paths, finding messages, snippets, or native stdout/stderr
 are emitted. The subject reports a digest of the root and counts and digests
 of requested and observed scope. For Gitleaks, `observedScope` describes the
-completed adapter batch, not independent per-file scan receipts. A full scan
+completed adapter batch, not independent per-file scan receipts. In a
+current-source scan, both scope lists are verified, but their paths only
+contribute counts and digests to the summary. A token-shaped filename in
+those lists alone does not prevent a path-free summary. Findings and other
+run metadata still pass the normal checks; path-bearing formats still
+reject sensitive values in the full envelope. A full scan
 reports its resolved commit only once that identity has been verified,
 including when a later adapter fails. Early errors without verified scope
 say `unresolved`.

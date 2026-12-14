@@ -43,6 +43,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		return nil, err
 	}
 	defer runRoot.Cleanup()
+	summaryOnly := request.Mode != "ci" && runtimeContext.Config.summaryWorkspace != nil
 	repository := &GitRepository{
 		Root: root, Executable: runtimeContext.Git.Path,
 		ExecutableHash: runtimeContext.Git.SHA256,
@@ -437,6 +438,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 							return blob.Bytes, nil
 						},
 						GitExecutable: runtimeContext.Git.Path,
+						summaryOnly:   summaryOnly,
 					},
 					adapter.Limits, requestIdentity, runRoot,
 				)
@@ -483,7 +485,8 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		EventDigest: eventDigest, PolicyFindings: policyFindings,
 		WaiverSubjects:    waiverSubjects,
 		AdapterExecutions: executions, EnvironmentNames: environmentNames,
-		Errors: errorsList,
+		Errors:      errorsList,
+		SummaryOnly: summaryOnly,
 	})
 }
 
@@ -683,6 +686,7 @@ type runBuild struct {
 	AdapterExecutions  []adapterExecution
 	EnvironmentNames   []string
 	Errors             []GuardErrorRecord
+	SummaryOnly        bool
 }
 
 type adapterExecution struct {
@@ -886,7 +890,7 @@ func buildRunEnvelope(options runBuild) (*RunEnvelope, error) {
 		statusDigest := *options.Identity.StatusDigest
 		envelope.Inputs.StatusSnapshotDigest = &statusDigest
 	}
-	if err := FinalizeRun(envelope); err != nil {
+	if err := finalizeRun(envelope, options.SummaryOnly); err != nil {
 		return nil, err
 	}
 	return envelope, nil
