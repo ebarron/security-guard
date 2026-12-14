@@ -19,7 +19,7 @@ its redacted result.
 - Use the absolute path of a user-approved `security-guard` binary outside
   the candidate checkout and its control. Do not select a binary from `PATH`
   or the candidate. If none is approved, point to the
-  [offline local setup](../../../README.md#use-from-cursor).
+  [offline build instructions](../../../docs/repository-setup.md#1-build-the-cli).
   There is no hosted install assumed; do not download, build, or install it
   as part of the skill.
 - Pass the absolute, canonical root of the user-intended Git worktree
@@ -73,5 +73,5 @@ Do not show native scanner output or claim CI authority. If SARIF is explicitly
 requested for a scan or canary, run that command directly with `--format sarif`
 as a separate observation; it is not the summary or proof of the same run.
 
-See the [summary contract](../../../README.md#redacted-local-summaries)
+See the [summary contract](../../../docs/cli-reference.md#redacted-local-summaries)
 and [schema](../../../schemas/summary.schema.json).

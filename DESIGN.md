@@ -3,9 +3,10 @@
 This is the draft target contract, not an implementation inventory. The
 public source preview provides local-advisory Go, Zizmor and Gitleaks
 execution, schemas, an explicit Cursor skill, and disposable fixtures. See
-[the README](README.md) for implemented options and [the harness](harness/README.md)
-for verification and limitations. The contract is not frozen, no authoritative
-CI or enforcement is available, and no tagged/authenticated release exists.
+[the README](README.md) for onboarding, the [CLI reference](docs/cli-reference.md)
+for implemented options, and [the harness](harness/README.md) for verification.
+The contract is not frozen, no authoritative CI or enforcement is available,
+and no tagged/authenticated release exists.
 
 ## 1. Normative language and outcomes
 
@@ -602,7 +603,8 @@ Comparison states are `new`, `persisting`, `worsened`, `improved`, and
 
 Current source, PR range, and full history are distinct decisions. The default
 build does not approve any suppression pair. A specifically reviewed build can
-bind an exact trusted TOML/history pair as documented in [the README](README.md).
+bind an exact trusted TOML/history pair as documented in the
+[CLI reference](docs/cli-reference.md#custom-build-gitleaks-policy).
 The policy must also bind exact paths, rules, commit and line identities,
 authorized owners and dates. The exact native control-versus-trusted difference
 must equal the governed fingerprints at the immutable policy ref. Extra or
@@ -771,7 +773,8 @@ is itself a reviewed trusted-policy change.
 
 - Go owns validation and scope selection. The additive `summary-json` format
   provides bounded redacted summaries for `doctor`, `canary`, `scan fast`, and
-  `scan full`; see the README for exact root/ref requirements and exit agreement.
+  `scan full`; see the [CLI reference](docs/cli-reference.md) for root/ref
+  requirements and exit agreement.
   The explicitly invoked skill consumes only live Go results. Saved-envelope
   explanation and waiver verification/authoring are not implemented.
 - External controls are `not-observed`. `scan ci` cannot establish authority
