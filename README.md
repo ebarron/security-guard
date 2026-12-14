@@ -64,7 +64,9 @@ and push protection in place.
 
 You need a GitHub repository, macOS or Linux, Go to build the CLI, and an
 administrator who can provision the approved scanners on the scan machine.
-There is no published binary or `setup` command yet.
+There is no published binary. The [source-only starter](docs/repository-setup.md#2-prepare-repository-policy)
+prepares initial policy for review; the installed CLI does not configure the
+repository or install tools.
 
 Or ask your agent:
 
@@ -80,11 +82,10 @@ outside the repo you intend to scan. The setup guide installs it at
 
 ### 2. Choose the checks for your repo
 
-Start with Zizmor for GitHub Actions workflows. Add Gitleaks for secret scanning.
-Use the [policy setup instructions](docs/repository-setup.md#2-prepare-repository-policy)
-to prepare `.security-guard/config.json`, the tool lock, and the scanner
-definitions. The fixtures show the format; replace their example repository
-identity and tool digests with real values.
+Use the [starter](docs/repository-setup.md#2-prepare-repository-policy) for
+Zizmor workflow analysis and Gitleaks secret scanning with a pinned tool
+lock and no waivers. For Zizmor-only or an existing policy, follow the
+[manual profile instructions](docs/repository-setup.md#manual-profile).
 
 ### 3. Provision the tools and commit the reviewed policy
 
@@ -108,8 +109,8 @@ repo="$(pwd -P)"
 
 `doctor` confirms the policy and tools are usable. `canary` confirms the
 expected fixture outcomes. The full scan checks your committed project.
-If setup fails, start with the diagnostic from `doctor` and the
-[setup guide](docs/repository-setup.md#4-review-commit-and-verify).
+The [clean-checkout example](docs/repository-setup.md#4-review-commit-and-verify)
+shows the same checks with path-free summaries and explains how to read them.
 
 ## Daily use
 

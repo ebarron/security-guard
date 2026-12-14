@@ -1,9 +1,9 @@
 # Set up security-guard in your repository
 
-The source preview is set up manually. You need a GitHub repository, a
-macOS or Linux machine (`arm64` or `amd64`), and an administrator who can
-provision the scanner binaries in the system cache. Building the CLI requires
-Go 1.25 or newer and the dependencies in `go.sum`.
+You need a GitHub repository, a macOS or Linux machine (`arm64` or `amd64`),
+and an administrator who can provision the scanner binaries in the system
+cache. Building the CLI and running the source-only starter require Go 1.25
+or newer and the dependencies in `go.sum`.
 
 ## 1. Build the CLI
 
@@ -32,12 +32,48 @@ different approved Git executable, see the [Git options](cli-reference.md#git-an
 
 ## 2. Prepare repository policy
 
-Use the [Zizmor-only config fixture](../examples/config.fixture.json) for
-workflow checks, or the [two-scanner config fixture](../examples/config.multi-adapter.fixture.json)
-to add secret scanning. The examples describe the file format; their example
-identity, artifact locations, and zero digests are not usable as-is.
+The source-only starter prepares a two-scanner profile: Zizmor for GitHub
+Actions and Gitleaks for tracked source. It uses the stock default rules,
+no waivers or historical exceptions, and the [pinned starter tool lock](../examples/onboarding.tools.lock.json).
+It writes only the six policy files into a **new** directory; it cannot
+replace existing policy, inspect the target repository, stage a change,
+install tools, or make the files trusted.
 
-In the repository you want to scan:
+Collect the repository identity from GitHub (`OWNER/REPO` is a placeholder)
+and get the object format from the target checkout:
+
+```sh
+repo="$(cd /path/to/your/checkout && pwd -P)"
+gh api 'repos/OWNER/REPO' --jq '{numericId: (.id | tostring), nodeId: .node_id, canonicalSlug: .full_name}'
+git -C "$repo" rev-parse --show-object-format
+```
+
+In the reviewed security-guard source checkout, use the same offline Go
+environment as for the build. Substitute the returned values and a reviewed
+lowercase Gitleaks policy owner identifier:
+
+```sh
+go run ./examples --output "$repo/.security-guard" \
+  --repo 'OWNER/REPO' --id 'NUMERIC_ID' --node-id 'NODE_ID' \
+  --object-format sha1 --owner 'repo-security-owner'
+```
+
+Review the two required checks, the built-in size and execution limits, and
+the tool lock. The identity is a local policy declaration, not provider proof.
+The starter binds both Gitleaks policy files by digest and validates the
+generated schemas offline. If you edit those bound files, update their
+digests and review the changes; the stock build does not accept suppression
+rules. An existing `.security-guard` directory requires manual review.
+
+### Manual profile
+
+For Zizmor only, or an already configured repository, use the
+[Zizmor-only config fixture](../examples/config.fixture.json) or
+[two-scanner config fixture](../examples/config.multi-adapter.fixture.json)
+as a guide. The fixture identity, artifact locations, and zero digests are
+not usable as-is.
+
+In the target repository:
 
 1. Copy your chosen config to `.security-guard/config.json`. Set
    `repository.numericId`, `nodeId`, `canonicalSlug`, and `objectFormat` to
@@ -54,19 +90,9 @@ In the repository you want to scan:
    Update both `policyFiles` paths and SHA-256 values in the definition
    to match the actual files, and replace the fixture `authorizedOwners` entry
    with the reviewed owner for your repo. Leave the exceptions list empty.
-4. Create `.security-guard/tools.lock.json` using the matching
-   [Zizmor-only](../examples/tools.lock.fixture.json) or
-   [two-scanner](../examples/tools.multi.lock.fixture.json) fixture as a guide.
-   Fill in the reviewed values from the next step. If using both scanners,
-   keep Zizmor first and Gitleaks second in the config and lock.
-
-If you use the GitHub CLI, substitute your `OWNER/REPO` below. Run the Git
-command from the repository being onboarded:
-
-```sh
-gh api 'repos/OWNER/REPO' --jq '{numericId: (.id | tostring), nodeId: .node_id, canonicalSlug: .full_name}'
-git rev-parse --show-object-format
-```
+4. Start from the [pinned starter tool lock](../examples/onboarding.tools.lock.json).
+   Keep only configured scanners, in the same order as in the config
+   (Zizmor then Gitleaks). Review each platform entry your team will use.
 
 The [published schemas](../schemas/) describe the config, adapter definition,
 and tool lock fields.
@@ -75,11 +101,15 @@ and tool lock fields.
 
 Use the upstream releases for [Zizmor 1.32.0](https://github.com/zizmorcore/zizmor/releases/tag/v1.32.0)
 and, if configured, [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1).
-For each configured scanner and team platform, review the release artifact and
-record the provider, artifact URL and SHA-256, archive member, and extracted
-executable SHA-256 in the lock. Hash the archive and executable separately
-(`shasum -a 256` on macOS, `sha256sum` on Linux). Keep the exact version probe
-from the fixture for each scanner.
+The starter lock identifies the upstream artifacts, archive and extracted
+executable SHA-256s, and exact version probes for macOS and Linux on ARM64
+and AMD64. Provision each scanner explicitly as an administrator. For the
+platform entry in your reviewed lock, retrieve `artifactUrl`, verify its
+`artifactSha256`, then extract only `archiveMember` into a fresh temporary
+directory (for example, `tar -xOzf "$archive" "$member" > "$scratch/$member"`).
+Verify the extracted bytes against `executableSha256` before installation.
+Use `shasum -a 256` on macOS or `sha256sum` on Linux. A missing or mismatched
+digest is a provisioning failure, not a reason to run unverified binaries.
 
 Have an administrator install the verified executable at its lock entry's
 `executablePath`, relative to the system cache:
@@ -100,8 +130,32 @@ reviewed commit so the config, lock, definitions, and any referenced files are
 present in your local `HEAD`. Staging the policy files is not enough:
 security-guard uses committed `HEAD` policy, not proposed edits.
 
-Start with [`doctor`, `canary`, and a full scan](../README.md#4-run-the-first-meaningful-check).
-`doctor` checks setup without scanning project files. If it reports
+From a clean checkout of that reviewed commit, use the same trusted CLI and
+the provisioned cache. Run this from the target repository root:
+
+```sh
+guard="$HOME/.local/bin/security-guard"
+repo="$(pwd -P)"
+ref="$(git -C "$repo" rev-parse --verify HEAD)" &&
+  "$guard" doctor --root "$repo" --format summary-json &&
+  "$guard" canary --root "$repo" --format summary-json &&
+  "$guard" scan full --root "$repo" --ref "$ref" --format summary-json
+```
+
+This sequence stops on the first nonzero exit and prints one
+[path-free summary](cli-reference.md#redacted-local-summaries) per invocation.
+`doctor` verifies setup and `canary` checks fixtures, not the target. In the
+full-scan summary, check the exact ref, requested and observed scope, findings,
+diagnostics, and `exitCode`: `0` is accepted for the observed scope, `1`
+means blocking findings, and `2` means no complete decision. This example
+does not check history, authenticate provider controls, or enable enforcement.
+Keep output outside the checkout if saving it, so it remains clean.
+
+For development, `go test ./examples` checks repeatable profile generation,
+non-overwrite and cleanup behavior, and policy loading from a fresh clone.
+Those tests do not need an installed scanner cache.
+
+If `doctor` reports
 `platform-not-locked`, check the lock's `os`/`arch` entries. For
 `tool-root-missing` or `tool-cache-insecure`, check provisioning and
 permissions. For a tool digest or version mismatch, reconcile the installed
