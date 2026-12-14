@@ -1,0 +1,52 @@
+{
+  "kind": "security-guard/config",
+  "version": 1,
+  "profile": "prototype-fixture",
+  "network": "deny",
+  "lockFile": ".security-guard/tools.lock.json",
+  "adapterDefinitionPaths": [
+    ".security-guard/zizmor.adapter.json"
+  ],
+  "waiverFiles": [],
+  "waiverPolicy": {
+    "maxValidityDays": 90,
+    "authorizedApprovers": [
+      {
+        "identity": "example-security-reviewer",
+        "authority": "protected-independent-review"
+      }
+    ],
+    "highSeverityExceptions": []
+  },
+  "repository": {
+    "provider": "github",
+    "numericId": "123456",
+    "nodeId": "R_kgDOPrototypeFixture",
+    "canonicalSlug": "example/security-guard-fixture",
+    "objectFormat": "sha1"
+  },
+  "subjectLimits": {
+    "maxManifestEntries": 10000,
+    "maxWorkflowFiles": 1000,
+    "maxWorkflowBytes": 1048576,
+    "maxAggregateWorkflowBytes": 16777216
+  },
+  "adapters": [
+    {
+      "id": "zizmor",
+      "required": true,
+      "category": "workflow-analysis",
+      "policy": "absolute-zero",
+      "definitionPath": ".security-guard/zizmor.adapter.json",
+      "limits": {
+        "timeoutMs": 30000,
+        "terminationGraceMs": 1000,
+        "maxOutputBytes": 4194304,
+        "maxFindings": 1000,
+        "maxArgBytes": 65536,
+        "maxTempBytes": 33554432,
+        "maxTempEntries": 10000
+      }
+    }
+  ]
+}

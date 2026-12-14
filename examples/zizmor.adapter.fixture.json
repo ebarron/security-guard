@@ -1,0 +1,13 @@
+{
+  "kind": "security-guard/adapter-definition",
+  "version": 1,
+  "id": "zizmor",
+  "protocolVersion": 1,
+  "native": {
+    "toolId": "zizmor",
+    "version": "1.32.0",
+    "outputFormat": "json-v1",
+    "cleanExitCode": 0,
+    "findingExitCode": 14
+  }
+}

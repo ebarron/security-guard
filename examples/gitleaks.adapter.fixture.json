@@ -1,0 +1,28 @@
+{
+  "kind": "security-guard/adapter-definition",
+  "version": 1,
+  "id": "gitleaks",
+  "protocolVersion": 1,
+  "native": {
+    "toolId": "gitleaks",
+    "version": "8.30.1",
+    "outputFormat": "json",
+    "cleanExitCode": 0,
+    "findingExitCode": 1
+  },
+  "policyFiles": [
+    {
+      "path": "examples/gitleaks.config.fixture.toml",
+      "sha256": "27630a96d6c55755cc37620f3933d5cab94b1eb78a726a32e11212972525d76e",
+      "role": "config"
+    },
+    {
+      "path": "examples/gitleaks-history.fixture.json",
+      "sha256": "7dc138eba8890b0f963d7acdafa73f99249cfcec244797d0577697d638abe5df",
+      "role": "historical-exceptions"
+    }
+  ],
+  "authorizedOwners": [
+    "fixture-owner"
+  ]
+}

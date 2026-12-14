@@ -1,0 +1,43 @@
+{
+  "desc": "sanitized",
+  "determinations": {
+    "confidence": "High",
+    "persona": "Regular",
+    "severity": "High"
+  },
+  "fixes": [],
+  "ident": "template-injection",
+  "ignored": false,
+  "locations": [{
+    "concrete": {
+      "comments": [],
+      "feature": "sanitized",
+      "location": {
+        "end_point": {"column": 15, "row": 8},
+        "offset_span": {"end": 40, "start": 20},
+        "start_point": {"column": 7, "row": 8}
+      }
+    },
+    "symbolic": {
+      "annotation": "sanitized",
+      "feature_kind": {
+        "Subfeature": {
+          "after": 7,
+          "fragment": {"Raw": "sanitized-expression"}
+        }
+      },
+      "key": {"Local": {"verbatim_path": "__SUBJECT__/.github/workflows/fixture.yml"}},
+      "kind": "Primary",
+      "route": {
+        "route": [
+          {"Key": "jobs"},
+          {"Key": "fixture"},
+          {"Key": "steps"},
+          {"Index": 0},
+          {"Key": "run"}
+        ]
+      }
+    }
+  }],
+  "url": "https://docs.zizmor.sh/audits/#template-injection"
+}

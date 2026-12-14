@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [{
+    "tool": {
+      "driver": {
+        "name": "security-guard",
+        "version": "0.1.0-prototype",
+        "rules": [{
+          "id": "fixture-rule",
+          "shortDescription": {"text": "Sanitized fixture rule"},
+          "properties": {"category": "workflow-analysis"}
+        }]
+      }
+    },
+    "invocations": [{
+      "executionSuccessful": true,
+      "toolExecutionNotifications": [],
+      "properties": {
+        "runDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "decision": "rejected",
+        "authority": "local-advisory"
+      }
+    }],
+    "results": [{
+      "ruleId": "fixture-rule",
+      "level": "error",
+      "message": {"text": "Sanitized fixture finding."},
+      "locations": [{
+        "physicalLocation": {
+          "artifactLocation": {"uri": ".github/workflows/a%20b%23%C3%A9.yml"},
+          "region": {"startLine": 1, "startColumn": 1}
+        }
+      }],
+      "partialFingerprints": {
+        "securityGuardFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "properties": {
+        "category": "workflow-analysis",
+        "comparisonState": "new",
+        "disposition": "blocking"
+      }
+    }],
+    "properties": {
+      "runDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "decision": "rejected",
+      "authority": "local-advisory",
+      "findingFingerprints": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "waiverIds": [],
+      "counts": {
+        "findings": 1,
+        "blocking": 1,
+        "waived": 0,
+        "legacy": 0,
+        "errors": 0
+      },
+      "externalControls": [
+        {"id": "codeql", "status": "not-observed"},
+        {"id": "dependabot", "status": "not-observed"},
+        {"id": "dependency-review", "status": "not-observed"},
+        {"id": "protected-environment", "status": "not-observed"},
+        {"id": "provenance-attestation", "status": "not-observed"},
+        {"id": "repository-ruleset", "status": "not-observed"},
+        {"id": "secret-protection", "status": "not-observed"}
+      ],
+      "errorCodes": []
+    }
+  }]
+}

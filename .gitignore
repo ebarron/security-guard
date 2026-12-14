@@ -1,0 +1,6 @@
+/security-guard
+*.test
+*.prof
+*.out
+coverage/
+.DS_Store

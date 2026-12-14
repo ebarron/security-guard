@@ -1,0 +1,50 @@
+{
+  "kind": "security-guard/tool-lock",
+  "version": 1,
+  "tools": [
+    {
+      "id": "zizmor",
+      "provider": "fixture-only:not-a-distribution-lock",
+      "version": "1.32.0",
+      "platforms": [
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "artifactUrl": "https://example.invalid/zizmor-fixture.tar.gz",
+          "artifactSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "archiveMember": "zizmor",
+          "executablePath": "zizmor/1.32.0/darwin-arm64/zizmor",
+          "executableSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "versionProbe": {
+            "argv": [
+              "--version"
+            ],
+            "expectedStdout": "zizmor 1.32.0\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gitleaks",
+      "provider": "fixture-only:not-a-distribution-lock",
+      "version": "8.30.1",
+      "platforms": [
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "artifactUrl": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz",
+          "artifactSha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+          "archiveMember": "gitleaks",
+          "executablePath": "gitleaks/8.30.1/darwin-arm64/gitleaks",
+          "executableSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "versionProbe": {
+            "argv": [
+              "version"
+            ],
+            "expectedStdout": "8.30.1\n"
+          }
+        }
+      ]
+    }
+  ]
+}

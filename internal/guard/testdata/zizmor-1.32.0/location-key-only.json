@@ -1,0 +1,30 @@
+{
+  "desc": "sanitized",
+  "determinations": {
+    "confidence": "Medium",
+    "persona": "Regular",
+    "severity": "High"
+  },
+  "fixes": [],
+  "ident": "dangerous-triggers",
+  "ignored": true,
+  "locations": [{
+    "concrete": {
+      "comments": [],
+      "feature": "sanitized",
+      "location": {
+        "end_point": {"column": 4, "row": 2},
+        "offset_span": {"end": 8, "start": 4},
+        "start_point": {"column": 0, "row": 2}
+      }
+    },
+    "symbolic": {
+      "annotation": "sanitized",
+      "feature_kind": "KeyOnly",
+      "key": {"Local": {"verbatim_path": "__SUBJECT__/.github/workflows/fixture.yml"}},
+      "kind": "Primary",
+      "route": {"route": [{"Key": "on"}, {"Key": "pull_request_target"}]}
+    }
+  }],
+  "url": "https://docs.zizmor.sh/audits/#dangerous-triggers"
+}

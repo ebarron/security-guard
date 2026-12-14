@@ -1,0 +1,41 @@
+{
+  "kind": "security-guard/durable-waiver",
+  "version": 1,
+  "id": "example-reviewed-workflow-exception",
+  "grantType": "durable-trusted-base",
+  "repository": {
+    "provider": "github",
+    "numericId": "123456",
+    "nodeId": "R_kgDOPrototypeFixture",
+    "canonicalSlug": "example/security-guard-fixture",
+    "objectFormat": "sha1"
+  },
+  "adapterId": "zizmor",
+  "adapterVersion": "1.32.0",
+  "ruleId": "unpinned-uses",
+  "category": "workflow-analysis",
+  "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "semanticSubject": {
+    "kind": "zizmor/source",
+    "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "path": ".github/workflows/example.yml",
+  "scope": [
+    ".github/workflows/example.yml"
+  ],
+  "reviewedSubjectSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "policyDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "owner": "example-security-team",
+  "approver": {
+    "identity": "example-security-reviewer",
+    "authority": "protected-independent-review"
+  },
+  "reason": "The exact reviewed workflow requires a temporary migration exception.",
+  "compensatingControls": [
+    "The workflow remains read-only and protected by independent review."
+  ],
+  "followUp": "SEC-1234",
+  "issuedAt": "2026-11-17T12:00:00Z",
+  "expiresAt": "2026-12-17T12:00:00Z",
+  "highSeverityPolicyId": null
+}

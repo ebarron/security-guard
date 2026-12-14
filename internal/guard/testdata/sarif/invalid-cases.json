@@ -1,0 +1,11 @@
+[
+  {"name": "path-traversal-uri", "target": "uri", "value": "../escape.yml"},
+  {"name": "absolute-uri", "target": "uri", "value": "https://example.invalid/workflow.yml"},
+  {"name": "file-uri", "target": "uri", "value": "file:///private/workflow.yml"},
+  {"name": "unc-uri", "target": "uri", "value": "//server/share/workflow.yml"},
+  {"name": "unc-backslash-uri", "target": "uri", "value": "\\\\server\\share\\workflow.yml"},
+  {"name": "noncanonical-percent-escape", "target": "uri", "value": ".github/workflows/a%2fb.yml"},
+  {"name": "encoded-dot-segment", "target": "uri", "value": ".github/workflows/%2E%2E/escape.yml"},
+  {"name": "fingerprint-mismatch", "target": "fingerprint", "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+  {"name": "unexpected-top-level-property", "target": "top-level", "value": "unexpected"}
+]

@@ -1,0 +1,28 @@
+{
+  "kind": "security-guard/tool-lock",
+  "version": 1,
+  "tools": [
+    {
+      "id": "zizmor",
+      "provider": "fixture-only:not-a-distribution-lock",
+      "version": "1.32.0",
+      "platforms": [
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "artifactUrl": "https://example.invalid/zizmor-fixture.tar.gz",
+          "artifactSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "archiveMember": "zizmor",
+          "executablePath": "zizmor/1.32.0/darwin-arm64/zizmor",
+          "executableSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "versionProbe": {
+            "argv": [
+              "--version"
+            ],
+            "expectedStdout": "zizmor 1.32.0\n"
+          }
+        }
+      ]
+    }
+  ]
+}

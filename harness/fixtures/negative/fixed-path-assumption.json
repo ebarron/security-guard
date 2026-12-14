@@ -1,0 +1,10 @@
+{
+  "kind": "security-guard/harness-negative-fixture",
+  "version": 1,
+  "id": "reject-fixed-workflow-path-assumption",
+  "sentinelPath": ".github/workflows/ci.yml",
+  "requiredNeutralPaths": [
+    ".github/workflows/tenant-blue/security/deep/review.yaml"
+  ],
+  "expectedError": "repository-assumption-detected"
+}

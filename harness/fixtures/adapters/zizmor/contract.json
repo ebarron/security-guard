@@ -1,0 +1,97 @@
+{
+  "kind": "security-guard/harness-adapter-contract",
+  "version": 1,
+  "adapter": {
+    "id": "zizmor",
+    "category": "workflow-analysis",
+    "protocolVersion": 1
+  },
+  "toolFixture": {
+    "sourcePackage": "./harness/testbin/fakezizmor",
+    "version": "1.32.0",
+    "network": "deny",
+    "runtimeDownload": false,
+    "argv": [
+      "--offline",
+      "--no-config",
+      "--no-ignores",
+      "--strict-collection",
+      "--no-progress",
+      "--color",
+      "never",
+      "--format",
+      "json-v1",
+      "--min-severity",
+      "low",
+      "--min-confidence",
+      "medium"
+    ]
+  },
+  "repository": {
+    "canonicalSlug": "neutral-labs/second-repository",
+    "configPath": ".security-guard/config.json",
+    "lockPath": ".security-guard/locks/offline-tools.json",
+    "adapterDefinitionPath": ".security-guard/adapters/workflows/zizmor-v1.json",
+    "objectFormats": [
+      "sha1",
+      "sha256"
+    ],
+    "linkedWorktree": true,
+    "workflowPaths": [
+      ".github/workflows/tenant-blue/security/deep/review.yaml",
+      ".github/workflows/product-x/release/renamed-target.yml"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "clean",
+      "command": "scan-full",
+      "fixtureMarker": "guard-fixture: clean",
+      "expectedExit": 0,
+      "expectedDecision": "accepted",
+      "expectedError": "",
+      "expectedAdapterId": "zizmor",
+      "expectedAdapterVersion": "1.32.0"
+    },
+    {
+      "id": "known-bad",
+      "command": "scan-full",
+      "fixtureMarker": "guard-fixture: known-bad",
+      "expectedExit": 1,
+      "expectedDecision": "rejected",
+      "expectedError": "",
+      "expectedAdapterId": "zizmor",
+      "expectedAdapterVersion": "1.32.0"
+    },
+    {
+      "id": "malformed-output",
+      "command": "scan-full",
+      "fixtureMarker": "guard-fixture: malformed-output",
+      "expectedExit": 2,
+      "expectedDecision": "error",
+      "expectedError": "zizmor-malformed-output",
+      "expectedAdapterId": "zizmor",
+      "expectedAdapterVersion": "1.32.0"
+    },
+    {
+      "id": "timeout",
+      "command": "scan-full",
+      "fixtureMarker": "guard-fixture: timeout",
+      "expectedExit": 2,
+      "expectedDecision": "error",
+      "expectedError": "process-timeout",
+      "expectedAdapterId": "zizmor",
+      "expectedAdapterVersion": "1.32.0"
+    },
+    {
+      "id": "secret-canary",
+      "command": "scan-full",
+      "fixtureMarker": "guard-fixture: known-bad\nguard-fixture: secret-canary",
+      "expectedExit": 1,
+      "expectedDecision": "rejected",
+      "expectedError": "",
+      "expectedAdapterId": "zizmor",
+      "expectedAdapterVersion": "1.32.0"
+    }
+  ]
+}
