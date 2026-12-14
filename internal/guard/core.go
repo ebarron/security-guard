@@ -482,6 +482,10 @@ func StableUnique(values []string) ([]string, error) {
 }
 
 func validateAdapterResponse(response *AdapterResponse) error {
+	return validateAdapterEvidence(response, false)
+}
+
+func validateAdapterEvidence(response *AdapterResponse, summaryOnly bool) error {
 	if err := schemas.Validate("adapter-response", response); err != nil {
 		return fail("evidence", "schema-validation-failed")
 	}
@@ -514,6 +518,12 @@ func validateAdapterResponse(response *AdapterResponse) error {
 			return err
 		}
 	}
+	if summaryOnly && adapterID == "gitleaks" && response.ScopeKind == "current-source" {
+		projection := *response
+		projection.RequestedScope = nil
+		projection.ObservedScope = nil
+		return assertNoSensitiveValue(&projection)
+	}
 	return assertNoSensitiveValue(response)
 }
 
@@ -538,6 +548,10 @@ func AssertScopeComplete(requested, observed []string) error {
 }
 
 func FinalizeRun(envelope *RunEnvelope) error {
+	return finalizeRun(envelope, false)
+}
+
+func finalizeRun(envelope *RunEnvelope, summaryOnly bool) error {
 	envelope.RunDigest = ""
 	raw, err := json.Marshal(envelope)
 	if err != nil {
@@ -560,7 +574,32 @@ func FinalizeRun(envelope *RunEnvelope) error {
 	if err := ValidateRun(envelope); err != nil {
 		return err
 	}
+	if summaryOnly {
+		return assertSummaryRunEvidence(envelope)
+	}
 	return AssertPublicEvidence(envelope)
+}
+
+// Only the additive summary can represent Gitleaks's current-source batch
+// without releasing any of its paths. Keep the fully validated paths in the
+// envelope and in all digests, but don't apply the public-value filter to
+// these two lists and their identical input-scope mirror. Findings, manifests
+// and other metadata still get the normal check. Raw renderers always check
+// the unprojected envelope.
+func assertSummaryRunEvidence(envelope *RunEnvelope) error {
+	projection := *envelope
+	projection.Adapters = append([]AdapterRecord(nil), envelope.Adapters...)
+	for index := range projection.Adapters {
+		adapter := &projection.Adapters[index]
+		if adapter.ID == "gitleaks" && adapter.ScopeKind == "current-source" {
+			if equalStrings(projection.Inputs.RequestedScope, adapter.RequestedScope) {
+				projection.Inputs.RequestedScope = nil
+			}
+			adapter.RequestedScope = nil
+			adapter.ObservedScope = nil
+		}
+	}
+	return assertNoSensitiveValue(&projection)
 }
 
 func FinalizeError(envelope *ErrorEnvelope) error {

@@ -39,6 +39,7 @@ type GitleaksOptions struct {
 	ContextResolver          GitleaksContextResolver
 	HistoricalSourceResolver GitleaksHistoricalSourceResolver
 	GitExecutable            string
+	summaryOnly              bool
 }
 
 type gitleaksHistoryPolicy struct {
@@ -316,7 +317,7 @@ func RunGitleaks(
 	}
 	if options.ScopeKind == "current-source" && len(scope) == 0 {
 		run := completedGitleaksNoScope(tool, requestDigest, argvDigest)
-		if err := validateAdapterResponse(&run.Response); err != nil {
+		if err := validateAdapterEvidence(&run.Response, options.summaryOnly); err != nil {
 			return nil, err
 		}
 		return run, nil
@@ -419,7 +420,7 @@ func RunGitleaks(
 			Findings: findings, Diagnostics: []GuardErrorRecord{},
 		},
 	}
-	if err := validateAdapterResponse(&run.Response); err != nil {
+	if err := validateAdapterEvidence(&run.Response, options.summaryOnly); err != nil {
 		return nil, err
 	}
 	return run, nil

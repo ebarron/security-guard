@@ -143,6 +143,12 @@ and run from a clean checkout:
 This checks history reachable from current `HEAD`, not every branch.
 A clean current-source scan says nothing about deleted secrets in history.
 
+In `summary-json`, verified Gitleaks current-source paths contribute to
+scope counts and digests but are not published. A token-shaped filename in
+those lists alone does not prevent a path-free summary. Finding paths and
+other evidence retain their normal redaction checks. Path-bearing formats
+still check the full envelope.
+
 ### Show application test evidence in a full audit
 
 The [optional full advisory preset](docs/full-advisory.md) needs one
