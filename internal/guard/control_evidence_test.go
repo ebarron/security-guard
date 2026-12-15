@@ -131,8 +131,10 @@ func TestFullAdvisoryAuditUsesTrustedOptInAndPreservesScannerDecision(t *testing
 
 	// Policy from the audited candidate cannot enable a report by itself.
 	runGit(t, fixture.Root, "checkout", "--detach", original)
-	candidateOnly, candidateExit := scan(opted, "--format", "summary-json")
-	if candidateExit != 1 || bytes.Contains(candidateOnly, []byte("controlEvidence")) ||
+	writeFile(t, evidenceFile, controlFixture(opted, suite, now, tlsClaim))
+	candidateOnly, candidateExit := scan(opted)
+	if candidateExit != 1 || !bytes.Contains(candidateOnly, []byte(`"kind":"security-guard/run"`)) ||
+		bytes.Contains(candidateOnly, []byte("controlEvidence")) ||
 		!bytes.Contains(candidateOnly, []byte("policy-self-modification")) {
 		t.Fatal("candidate policy changed report mode or scan decision")
 	}
