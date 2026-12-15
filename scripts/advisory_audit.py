@@ -6,6 +6,8 @@ import subprocess
 
 
 LOCAL_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C", "LC_ALL": "C"}
+# Per-scan budget, separate from the job limit for checkout, provisioning and build.
+SCAN_TIMEOUT_SECONDS = 900
 CONTROLS = ("direct-https-minimum-tls-1-3", "cookie-auth-mutation-origin")
 EXTERNAL = ("preproduction", "deployed", "ingressTls", "certificateRenewal", "externalFreshness")
 DIAGNOSTICS = (
@@ -115,10 +117,15 @@ def run(binary, checkout, ref):
         check(isinstance(config, dict), "Invalid committed Guard config.")
         opt_in = "fullAdvisorySuiteSha256" in config
         args = [] if opt_in else ["--format", "summary-json"]
-        result = subprocess.run(
-            [binary, "scan", "full", "--ref", ref, *args], cwd=checkout, env=LOCAL_ENV,
-            capture_output=True, timeout=600,
-        )
+        try:
+            result = subprocess.run(
+                [binary, "scan", "full", "--ref", ref, *args], cwd=checkout, env=LOCAL_ENV,
+                capture_output=True, timeout=SCAN_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            raise AuditError(
+                f"Scan incomplete: Guard exceeded the {SCAN_TIMEOUT_SECONDS}-second scan budget."
+            ) from None
         check(not result.stderr and result.returncode in (0, 1, 2), "Guard did not complete normally.")
         return project(result.stdout, result.returncode, ref, opt_in)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

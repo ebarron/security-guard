@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+from unittest.mock import patch
 
 from scripts import advisory_audit
 
@@ -145,11 +147,64 @@ def build_guard(work, expected=None):
     return binary, revision
 
 
+def exact_event_fixture(work, binary, seed, ref):
+    # Model the pinned checkout action's SHA-only fetch: the old depth-one
+    # targeted fetch versus the full branches/tags fetch, then exact checkout.
+    # In both cases the default branch has already advanced past the event.
+    (seed / "later.txt").write_text("Added after the audited event.\n")
+    git(seed, "add", "later.txt")
+    git(seed, "commit", "-qm", "Advance default branch after event")
+    newer = git(seed, "rev-parse", "HEAD").decode().strip()
+    require(newer != ref and git(seed, "rev-parse", "HEAD^").decode().strip() == ref,
+            "expected the default branch to advance")
+    remote = seed.as_uri()
+    shallow, full = work / "shallow-event", work / "exact-event"
+    for clone in (shallow, full):
+        clone.mkdir()
+        git(clone, "init", "-q", "--template=", "--object-format=sha1")
+        if clone == shallow:
+            git(clone, "fetch", "-q", "--depth=1", "--no-tags", remote, ref)
+        else:
+            git(clone, "fetch", "-q", remote, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*")
+            require(git(clone, "rev-parse", "refs/remotes/origin/main").decode().strip() == newer,
+                    "the full fetch did not see the advanced default branch")
+        git(clone, "checkout", "-q", "--detach", ref)
+        require(git(clone, "rev-parse", "HEAD").decode().strip() == ref and not (clone / "later.txt").exists(),
+                "wrong fixture event checkout")
+    graph = ("rev-list", "--parents", ref)
+    require(git(shallow, *graph).split() == [ref.encode()], "fixture did not reproduce the shallow parent boundary")
+    require(git(full, *graph) == git(seed, *graph) and len(git(full, *graph).splitlines()) == 4,
+            "full fetch did not preserve the exact event closure")
+    result = subprocess.run([binary, "scan", "full", "--ref", ref, "--format", "summary-json"],
+                            cwd=shallow, capture_output=True, env=LOCAL_ENV, timeout=180)
+    failed = json.loads(result.stdout)
+    require(result.returncode == 2 and not result.stderr and failed["exitCode"] == 2 and
+            failed["diagnostics"] == ["git-object-integrity"], "shallow event did not fail commit integrity")
+    git(seed, "switch", "-q", "-c", "later-fixture-cases", ref)
+    print("Depth one failed commit integrity; the exact event checkout preserved both parents as main advanced.",
+          flush=True)
+    return full
+
+
+def verify_timeout_diagnostic(binary, checkout, ref):
+    original_run = subprocess.run
+
+    def time_out_only_guard(argv, *args, **kwargs):
+        if argv[0] != binary:
+            return original_run(argv, *args, **kwargs)
+        require(kwargs["timeout"] == 900 and kwargs["capture_output"], "wrong Guard timeout contract")
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"], output=b"unpublished partial output")
+
+    with patch.object(subprocess, "run", side_effect=time_out_only_guard):
+        expect_failed_audit(binary, checkout, ref, "Scan incomplete: Guard exceeded the 900-second scan budget.")
+    print("A scan timeout yields only a fixed incomplete-audit diagnostic.", flush=True)
+
+
 def replay(work, tested, hosted_revision=None):
     binary, revision = build_guard(work, hosted_revision)
     seed = work / "seed"
     seed.mkdir()
-    git(seed, "init", "-q", "--template=", "--object-format=sha1")
+    git(seed, "init", "-q", "--template=", "--object-format=sha1", "--initial-branch=main")
     git(seed, "commit", "-qm", "Initial fixture", "--allow-empty")
     other_ref = git(seed, "rev-parse", "HEAD").decode().strip()
     subprocess.run([
@@ -173,9 +228,18 @@ def replay(work, tested, hosted_revision=None):
     (seed / REFERENCE).write_text("Harmless path-free scope fixture.\n")
     git(seed, "add", "--all")
     git(seed, "commit", "-qm", "Commit fixture and reviewed preset")
+    if hosted_revision:
+        git(seed, "switch", "-q", "-c", "fixture-side", other_ref)
+        git(seed, "commit", "-qm", "Independent fixture parent", "--allow-empty")
+        git(seed, "switch", "-q", "main")
+        git(seed, "merge", "-q", "--no-ff", "-m", "Exact event merge", "fixture-side")
     ref = git(seed, "rev-parse", "HEAD").decode().strip()
-    clone = work / "clone"
-    git(work, "clone", "-q", "--no-local", "--no-tags", seed, clone)
+    if hosted_revision:
+        clone = exact_event_fixture(work, binary, seed, ref)
+        verify_timeout_diagnostic(binary, clone, ref)
+    else:
+        clone = work / "clone"
+        git(work, "clone", "-q", "--no-local", "--no-tags", seed, clone)
     require(git(clone, "rev-parse", "HEAD").decode().strip() == ref, "wrong fixture checkout")
 
     paths = git(clone, "ls-tree", "-r", "--name-only", "-z", ref).decode().split("\0")[:-1]
@@ -327,7 +391,11 @@ def main(suite, *args):
             try:
                 install_tools(Path("/opt/security-guard/tools"))
                 binary, _ = build_guard(work, source)
-                print(advisory_audit.run(binary, Path("/subject"), subject))
+                started = time.monotonic()
+                try:
+                    print(advisory_audit.run(binary, Path("/subject"), subject))
+                finally:
+                    print(f"- Audit elapsed: {int(time.monotonic() - started)} seconds")
             except advisory_audit.AuditError as error:
                 print(f"- No completed audit: {error}")
                 sys.exit(2)
