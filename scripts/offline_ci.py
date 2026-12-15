@@ -11,13 +11,14 @@ import sys
 import tarfile
 import tempfile
 
+from scripts import advisory_audit
 
 SOURCE = Path("/source")
 ARCHIVES = Path("/archives")
 LOCK = SOURCE / "examples/onboarding.tools.lock.json"
 # Reviewed onboarding lock at 53dc01da0cdb6cbee04cc91d842e627466da9542.
 LOCK_SHA256 = "8eee4236d2031278dd76fb8338deae186cd06ee79b312bf6cf136e12b00f0aba"
-LOCAL_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C", "LC_ALL": "C"}
+LOCAL_ENV = advisory_audit.LOCAL_ENV
 FIXTURE_GIT_ENV = {**LOCAL_ENV, "GIT_AUTHOR_DATE": "2026-01-02T03:04:05Z",
                    "GIT_COMMITTER_DATE": "2026-01-02T03:04:05Z"}
 REPORT = "security-guard-control-evidence.json"
@@ -127,18 +128,25 @@ def compact_json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-def replay(work, tested):
+def build_guard(work, expected=None):
     source_env = {**LOCAL_ENV, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
                   "GIT_CONFIG_VALUE_0": str(SOURCE)}
-    revision = git(SOURCE, "rev-parse", "HEAD", env=source_env).strip()
+    revision = git(SOURCE, "rev-parse", "HEAD", env=source_env).decode().strip()
+    require(advisory_audit.exact_sha(revision) and (expected is None or revision == expected),
+            "Guard checkout does not match the workflow commit")
     require(not git(SOURCE, "status", "--porcelain", "--untracked-files=all", env=source_env),
             "replay requires a clean Security Guard source checkout")
     binary = work / "security-guard"
     subprocess.run(["go", "build", "-buildvcs=true", "-trimpath", "-o", binary, "./cmd/security-guard"], check=True)
-    metadata = subprocess.check_output(["go", "version", "-m", binary])
-    require(b"vcs.revision=" + revision in metadata and b"vcs.modified=false" in metadata,
+    metadata = subprocess.check_output(["go", "version", "-m", binary], text=True)
+    require(f"\tbuild\tvcs.revision={revision}" in metadata.splitlines() and
+            "\tbuild\tvcs.modified=false" in metadata.splitlines(),
             "build metadata did not bind the clean source revision")
+    return binary, revision
 
+
+def replay(work, tested, hosted_revision=None):
+    binary, revision = build_guard(work, hosted_revision)
     seed = work / "seed"
     seed.mkdir()
     git(seed, "init", "-q", "--template=", "--object-format=sha1")
@@ -174,7 +182,7 @@ def replay(work, tested):
     require(len(paths) == 8 and WORKFLOW in paths and REFERENCE in paths, "fixture scope changed")
     scope_rows = sorted(["gitleaks\0current-source\0" + path for path in paths] + ["zizmor\0current-source\0" + WORKFLOW])
     scope = {"count": len(scope_rows), "digest": sha256(compact_json(scope_rows))}
-    print(f"Guard source {revision.decode()}; fixture {ref}; scope SHA-256 {scope['digest']}", flush=True)
+    print(f"Guard source {revision}; fixture {ref}; scope SHA-256 {scope['digest']}", flush=True)
     report = json.loads((SOURCE / "examples/control-evidence.fixture.json").read_bytes())
     report.update(sourceCommit=ref, suiteSha256=suite_digest,
                   completedAt=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -182,12 +190,16 @@ def replay(work, tested):
     controls_base = dict.fromkeys(("preproduction", "deployed", "ingressTls", "certificateRenewal",
                                   "externalFreshness"), "not-observed")
     stable = None
-    for case, supplied, diagnostic in (
+    cases = (
         ("absent", None, "not-supplied"),
         ("matching", report, "none"),
         ("wrong ref", {**report, "sourceCommit": other_ref}, "source-mismatch"),
         ("wrong suite", {**report, "suiteSha256": "0" * 64}, "suite-mismatch"),
-    ):
+    )
+    if hosted_revision:
+        cases += (("malformed", {**report, "unexpected": "harmless-canary-not-for-publication"},
+                   "invalid-evidence"),)
+    for case, supplied, diagnostic in cases:
         if supplied:
             report_file.write_bytes(compact_json(supplied))
         require(not git(clone, "status", "--porcelain", "--untracked-files=all"), "fixture checkout is dirty")
@@ -234,19 +246,85 @@ def replay(work, tested):
         require(stable is None or stable == projection, f"{case}: evidence changed the scanner summary")
         stable = projection
         print(f"{case}: exit 1; one expected finding; {scope['count']} scope entries; evidence {diagnostic}", flush=True)
+        if hosted_revision:
+            hosted_report = advisory_audit.run(binary, clone, ref)
+            require(f"`{diagnostic}`" in hosted_report and "`rejected` (Guard exit `1`; advisory only)" in hosted_report
+                    and f"{scope['count']} entries (SHA-256 `{scope['digest']}`)" in hosted_report
+                    and "ingress TLS, certificate renewal and external freshness: `not-observed`" in hosted_report
+                    and not any(value in hosted_report for value in (str(work), REFERENCE, WORKFLOW,
+                                                                     "harmless-canary-not-for-publication")),
+                    f"{case}: wrong hosted audit status, scope or redaction")
+            for value in ("pass", "fail"):
+                require((f"`reported-unverified` (reported `{value}`)" in hosted_report) == (case == "matching"),
+                        f"{case}: wrong hosted loopback status")
+            print(f"{case}: hosted workflow keeps findings advisory and projects only bounded fields", flush=True)
+    if hosted_revision:
+        # Ref mismatch must not scan HEAD as a fallback.
+        expect_failed_audit(binary, clone, other_ref, "Subject checkout does not match the event.")
+
+        # A plain reviewed profile still uses the path-free scanner-only summary.
+        config.pop("fullAdvisorySuiteSha256")
+        config_path.write_bytes(compact_json(config) + b"\n")
+        (seed / WORKFLOW).write_text(
+            "name: Fixture\non: push\npermissions: {}\njobs:\n"
+            "  fixture:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n"
+        )
+        git(seed, "commit", "-qam", "Remove intentional finding and use scanner-only format")
+        clone = work / "plain"
+        git(work, "clone", "-q", "--no-local", "--no-tags", seed, clone)
+        plain_ref = git(clone, "rev-parse", "HEAD").decode().strip()
+        plain_report = advisory_audit.run(binary, clone, plain_ref)
+        require("`accepted` (Guard exit `0`; advisory only)" in plain_report and
+                "full advisory preset not configured" in plain_report and
+                f"{scope['count']} entries (SHA-256 `{scope['digest']}`)" in plain_report,
+                "unconfigured fixture should have a bounded, clean scanner-only decision")
+
+        # A trusted but unsupported scanner digest is a workflow error, never clean.
+        lock_path = seed / ".security-guard/tools.lock.json"
+        lock = json.loads(lock_path.read_bytes())
+        linux_arm64 = next(row for row in lock["tools"][0]["platforms"]
+                           if (row["os"], row["arch"]) == ("linux", "arm64"))
+        linux_arm64["executableSha256"] = "1" * 64
+        lock_path.write_bytes(compact_json(lock) + b"\n")
+        git(seed, "commit", "-qam", "Declare an unsupported fixture tool digest")
+        unsupported = work / "unsupported"
+        git(work, "clone", "-q", "--no-local", "--no-tags", seed, unsupported)
+        expect_failed_audit(binary, unsupported, git(unsupported, "rev-parse", "HEAD").decode().strip(),
+                            "Scan incomplete: Guard reported an operational error (exit 2).")
+        print("Hosted workflow verified scanner-only output, wrong checkout and unsupported tool errors.", flush=True)
 
 
-def main(suite):
+def expect_failed_audit(binary, checkout, ref, expected):
+    try:
+        advisory_audit.run(binary, checkout, ref)
+    except advisory_audit.AuditError as error:
+        require(str(error) == expected, "workflow did not preserve the expected incomplete-audit diagnostic")
+        return
+    raise RuntimeError("an invalid workflow audit resolved a scanner decision")
+
+
+def main(suite, *args):
     if suite == "provision":
         provision()
         return
     with tempfile.TemporaryDirectory(prefix="guard-ci-") as directory:
         work = Path(directory)
-        if suite == "full-advisory":
-            replay(work, install_tools(Path("/opt/security-guard/tools")))
+        if suite in ("full-advisory", "advisory-fixture"):
+            replay(work, install_tools(Path("/opt/security-guard/tools")), *args)
+        elif suite == "consumer-audit":
+            subject, source = args
+            print(f"## Security Guard advisory audit\n\n- Subject: `{subject}`\n- Guard workflow/source: `{source}`",
+                  flush=True)
+            try:
+                install_tools(Path("/opt/security-guard/tools"))
+                binary, _ = build_guard(work, source)
+                print(advisory_audit.run(binary, Path("/subject"), subject))
+            except advisory_audit.AuditError as error:
+                print(f"- No completed audit: {error}")
+                sys.exit(2)
         else:
             regressions(suite, install_tools(work / "tools"))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

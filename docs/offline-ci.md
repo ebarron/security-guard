@@ -39,6 +39,13 @@ scanner output, or reports are uploaded as artifacts.
   reports leave both controls `not-observed`. Ingress TLS, certificate
   renewal, deployment, preproduction and freshness are always
   `not-observed`. The fixture does not run or attest application tests.
+- On a same-repository pull request, `advisory-workflow` calls the actual
+  [reusable workflow](github-advisory.md) at the same commit, exercising the
+  hosted callee identity and disposable fixture lane. It also checks the
+  hosted projection with malformed evidence, plain policy, an incorrect
+  subject ref, and a mismatched scanner digest. This lane never checks out
+  or executes a consuming repository. The six baseline jobs still run for
+  both fork pull requests and pushes to `main`.
 
 ## Reproduce and triage
 
@@ -54,6 +61,7 @@ inputs. Only the first command needs network access:
   for suite in guard-a-f guard-g-m guard-n-s guard-rest packages full-advisory; do
     bash scripts/offline-ci.sh "$suite" "$inputs"
   done
+  bash scripts/offline-ci.sh advisory-fixture "$inputs" "$(git rev-parse --verify HEAD)"
 )
 ```
 
@@ -64,6 +72,11 @@ review the lock and the explicit lock digest in `scripts/offline_ci.py`
 together. The replay logs only refs, scope count/digest, expected status and
 fixed diagnostics. When an assertion fails, retain that boundary rather
 than printing native scanner output or fixture reports.
+
+`actionlint` 1.7.12 predates GitHub.com's `job.workflow_*` contexts and `$/`
+same-commit workflow syntax. If using that version, limit lint exceptions
+to those documented features; hosted `advisory-workflow` checks both at
+runtime.
 
 This covers the standalone onboarding and local advisory regression path.
 It is not a second real-repository trial, history or direct-policy parity

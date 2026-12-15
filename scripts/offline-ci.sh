@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-    echo "usage: bash scripts/offline-ci.sh SUITE ABSOLUTE_INPUT_DIRECTORY" >&2
+if [[ $# -lt 2 ]]; then
+    echo "usage: bash scripts/offline-ci.sh SUITE ABSOLUTE_INPUT_DIRECTORY [WORKFLOW_ARGS]" >&2
     exit 2
 fi
 
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 suite="$1"
 inputs="$2"
+shift 2
 if [[ "$inputs" != /* ]]; then
     echo "the CI input directory must be absolute" >&2
     exit 2
@@ -21,6 +22,26 @@ common=(--rm --platform linux/arm64 --cap-drop=ALL --security-opt=no-new-privile
     -e GOMODCACHE=/modules -e GOCACHE=/tmp/go-cache -e HOME=/tmp
     -e CGO_ENABLED=0 -e GOWORK=off -e GOENV=off -e GOTOOLCHAIN=local -e GOTELEMETRY=off)
 
+mounts=()
+case "$suite:$#" in
+    provision:0|guard-a-f:0|guard-g-m:0|guard-n-s:0|guard-rest:0|packages:0|full-advisory:0)
+        ;;
+    advisory-fixture:1)
+        [[ "$1" =~ ^[0-9a-f]{40}$ && "$1" != 0000000000000000000000000000000000000000 ]] || exit 2
+        ;;
+    consumer-audit:3)
+        [[ "$1" == /* && "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^[0-9a-f]{40}$ &&
+           "$2" != 0000000000000000000000000000000000000000 &&
+           "$3" != 0000000000000000000000000000000000000000 ]] || exit 2
+        mounts+=(--mount "type=bind,src=$1,dst=/subject,readonly")
+        shift
+        ;;
+    *)
+        echo "unknown offline CI suite or wrong number of arguments" >&2
+        exit 2
+        ;;
+esac
+
 case "$suite" in
     provision)
         mkdir -p -- "$inputs/modules" "$inputs/archives"
@@ -29,21 +50,18 @@ case "$suite" in
         docker run "${common[@]}" --pull=never --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$inputs/modules,dst=/modules" \
             --mount "type=bind,src=$inputs/archives,dst=/archives" \
-            "$image" bash -ec 'go mod download && go mod verify && python3 -I scripts/offline_ci.py provision'
+            "$image" bash -ec 'go mod download && go mod verify && python3 -B -E -s -m scripts.offline_ci provision'
         ;;
-    guard-a-f|guard-g-m|guard-n-s|guard-rest|packages|full-advisory)
+    *)
         docker run "${common[@]}" --pull=never --network=none --init --pids-limit=384 \
+            ${mounts[@]+"${mounts[@]}"} \
             --mount "type=bind,src=$inputs/modules,dst=/modules,readonly" \
             --mount "type=bind,src=$inputs/archives,dst=/archives,readonly" \
             -e GOPROXY=off -e GOSUMDB=off -e GOMAXPROCS=2 -e GOFLAGS=-mod=readonly \
             "$image" bash -ec '
                 git config --global --add safe.directory /source
                 go mod verify
-                exec python3 -I scripts/offline_ci.py "$1"
-            ' offline-ci "$suite"
-        ;;
-    *)
-        echo "unknown offline CI suite" >&2
-        exit 2
+                exec python3 -B -E -s -m scripts.offline_ci "$@"
+            ' offline-ci "$suite" "$@"
         ;;
 esac

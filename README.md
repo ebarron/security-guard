@@ -25,7 +25,7 @@ It answers three questions:
   Missing tools, incomplete scope, and scan failures are reported as errors,
   even when another check finishes without findings.
 
-This is a **local advisory source preview**, not a required CI check.
+This is an **advisory source preview**, not a required CI check.
 Keep your existing GitHub and CI security controls in place.
 
 ## Checks
@@ -158,6 +158,13 @@ loopback TLS and cookie-origin regression results alongside its existing
 scanner decision. The test claims are unauthenticated; missing evidence
 and deployment controls remain `not-observed`. The guard does not run
 those tests or probe an endpoint.
+
+### Automate default-branch audits
+
+On GitHub.com, use the [pinned reusable advisory workflow](docs/github-advisory.md)
+with your reviewed policy and tool lock. It provisions the supported
+scanners and reports the offline current-source decision for the exact
+event commit. It is not a PR gate and does not run application tests.
 
 ### Use from Cursor
 
