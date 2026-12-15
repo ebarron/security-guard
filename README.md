@@ -196,8 +196,9 @@ subjects. Secret findings cannot be waived.
 
 ## Development
 
-See [build and verification commands](docs/cli-reference.md#build-and-verify)
-and the [disposable-repository harness](harness/README.md).
+See [build and verification commands](docs/cli-reference.md#build-and-verify),
+the [disposable-repository harness](harness/README.md), and how to
+[reproduce the offline CI jobs](docs/offline-ci.md) with both locked scanners.
 
 ## License
 

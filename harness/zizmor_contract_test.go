@@ -202,20 +202,40 @@ func runAdapterProcess(
 	case <-ctx.Done():
 		result.timedOut = true
 		result.exitCode = 2
-		for range 20 {
-			pidData, err := os.ReadFile(subject + ".child-pid")
-			if err == nil {
-				result.childPID, _ = strconv.Atoi(strings.TrimSpace(string(pidData)))
-				break
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+		// The parent can report the PID before the child starts. Do not
+		// test cleanup until the child itself has recorded its liveness.
+		result.childPID = observeTimeoutChild(subject, command.Process.Pid, time.Second)
+		killErr := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 		<-wait
+		if killErr != nil {
+			t.Fatalf("kill timeout fixture process group: %v", killErr)
+		}
 	}
 	result.stdout = stdout.Bytes()
 	result.stderr = stderr.Bytes()
 	return result
+}
+
+func observeTimeoutChild(subject string, group int, budget time.Duration) int {
+	deadline := time.Now().Add(budget)
+	for {
+		pidData, pidErr := os.ReadFile(subject + ".child-pid")
+		aliveData, aliveErr := os.ReadFile(subject + ".child-alive")
+		if pidErr == nil && aliveErr == nil {
+			pid, pidErr := strconv.Atoi(strings.TrimSpace(string(pidData)))
+			fields := strings.Fields(string(aliveData))
+			if pidErr == nil && pid > 0 && len(fields) == 2 &&
+				fields[0] == strconv.Itoa(pid) && fields[1] == strconv.Itoa(group) {
+				if actual, err := syscall.Getpgid(pid); err == nil && actual == group {
+					return pid
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return 0
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func processExitCode(t *testing.T, err error) int {
@@ -252,7 +272,7 @@ func classifyZizmorNative(t *testing.T, native adapterNativeResult) adapterScena
 func assertTimeoutCleanup(t *testing.T, subject string, childPID int) {
 	t.Helper()
 	if childPID <= 0 {
-		t.Fatal("timeout fixture did not report its child")
+		t.Fatal("timeout fixture did not establish a live child in its process group")
 	}
 	for range 100 {
 		err := syscall.Kill(childPID, 0)

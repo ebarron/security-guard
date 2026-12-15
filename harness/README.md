@@ -54,7 +54,9 @@ before execution; negative tests coherently delete each blocking, malformed,
 timeout, and secret case. Both direct and root execution consume that
 executor-owned set. Metadata for an adapter with no registered executing
 implementation fails the suite. Timeout tests kill the process group, verify
-the child is gone, and recursively check fixture artifacts.
+the child is gone, and check fixture artifacts. The direct fake-scanner test
+waits for the child's liveness marker to match its PID and actual process
+group before sending the kill signal.
 
 The neutrality probe materializes both a deeply nested neutral workflow and
 the deliberate fixed-repository-assumption sentinel `.github/workflows/ci.yml`.
@@ -155,35 +157,24 @@ Default CGO-disabled harness run:
 CGO_ENABLED=0 go test -count=1 ./harness
 ```
 
-Race execution keeps Go's default package timeout. The internal guard package
-contains enough process-heavy tests for one monolithic race invocation to
-exceed that limit, so CI must use these disjoint, exhaustive test-name shards
-rather than raising the timeout:
+The internal guard package has enough process-heavy tests that a monolithic
+race invocation can exceed Go's default package timeout. Use the same
+disjoint shards as the [hosted CGO-disabled run](../docs/offline-ci.md):
 
 ```sh
 go test -race -count=1 -run '^Test[A-F]' ./internal/guard
 go test -race -count=1 -run '^Test[G-M]' ./internal/guard
 go test -race -count=1 -run '^Test[N-S]' ./internal/guard
-go test -race -count=1 -run '^Test[T-Z]' ./internal/guard
-go test -race -count=1 ./cmd/... ./harness ./harness/testbin/... \
-  ./schemas ./internal/testbin/...
+go test -race -count=1 -skip '^Test[A-S]' ./internal/guard
+packages="$(go list ./...)" &&
+  printf '%s\n' "$packages" |
+  awk '$0 != "github.com/ebarron/security-guard/internal/guard"' |
+  xargs go test -race -count=1
 ```
 
-Use the equivalent exhaustive partition for CGO-disabled evidence:
-
-```sh
-CGO_ENABLED=0 go test -count=1 -run '^Test[A-F]' ./internal/guard
-CGO_ENABLED=0 go test -count=1 -run '^Test[G-M]' ./internal/guard
-CGO_ENABLED=0 go test -count=1 -run '^Test[N-S]' ./internal/guard
-CGO_ENABLED=0 go test -count=1 -run '^Test[T-Z]' ./internal/guard
-CGO_ENABLED=0 go test -count=1 ./cmd/... ./harness ./harness/testbin/... \
-  ./schemas ./internal/testbin/...
-```
-
-In each mode, the ranges partition every currently listed internal test
-exactly once by the first letter after `Test`. The remaining-package command
-excludes `internal/guard` and covers every other module package exactly once.
-The test list must be rechecked if a nonstandard name is added. Race runs
+The first three ranges and their complement include every guard test exactly
+once, including tests outside the usual letter ranges. The package list
+excludes that guard package and automatically includes new packages. Race runs
 instrument the Go test processes and existing in-process internal guard tests.
 The production-boundary subprocess is deliberately rebuilt as the
 reproducible CGO-disabled production binary; it is not race-instrumented, and
