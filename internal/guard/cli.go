@@ -8,16 +8,17 @@ import (
 )
 
 type cliOptions struct {
-	Root      string
-	Format    string
-	Staged    bool
-	Base      string
-	Candidate string
-	Ref       string
-	Scope     string
-	EventPath string
-	GitPath   string
-	GitSHA256 string
+	Root           string
+	Format         string
+	ExplicitFormat bool
+	Staged         bool
+	Base           string
+	Candidate      string
+	Ref            string
+	Scope          string
+	EventPath      string
+	GitPath        string
+	GitSHA256      string
 }
 
 var cliPanicHook func()
@@ -34,11 +35,18 @@ func RunCLI(argv []string, output io.Writer, isTTY bool) (exitCode int) {
 	format := requestedFormat(argv, isTTY)
 	command := commandName(argv)
 	var runtimeContext *Runtime
+	var controls *controlEvidenceProjection
+	reportFormat := func() string {
+		if controls != nil {
+			return "audit-json"
+		}
+		return format
+	}
 	summaryRootDigest := "unresolved"
 	defer func() {
 		if recover() != nil {
 			rendered := safeCLIError(
-				fail("execution", "unexpected-error"), command, format,
+				fail("execution", "unexpected-error"), command, reportFormat(),
 				"unresolved", runtimeContext, summaryRootDigest,
 			)
 			_ = writeCLIOutput(output, rendered)
@@ -60,7 +68,7 @@ func RunCLI(argv []string, output io.Writer, isTTY bool) (exitCode int) {
 			identity = runtimeContext.Identity
 		}
 		rendered := safeCLIError(
-			err, command, format, identity, runtimeContext, summaryRootDigest,
+			err, command, reportFormat(), identity, runtimeContext, summaryRootDigest,
 		)
 		_ = writeCLIOutput(output, rendered)
 		return 2
@@ -196,6 +204,11 @@ func RunCLI(argv []string, output io.Writer, isTTY bool) (exitCode int) {
 			request.Mode = "full-ref"
 			request.Candidate = options.Ref
 			request.Scope = options.Scope
+			// Explicit formats are scanner-only, including summary-json used by
+			// the existing skill and machine consumers.
+			if options.Scope != "full-history" && !options.ExplicitFormat {
+				request.controlEvidence = &controls
+			}
 		case "ci":
 			if options.Staged || !validObjectID(options.Base) || allZero(options.Base) ||
 				!validObjectID(options.Candidate) || allZero(options.Candidate) ||
@@ -213,7 +226,7 @@ func RunCLI(argv []string, output io.Writer, isTTY bool) (exitCode int) {
 		if err != nil {
 			return writeError(err)
 		}
-		if options.Format == "summary-json" {
+		if options.Format == "summary-json" || controls != nil {
 			summary, err := SummaryFromRun(
 				envelope, runtimeContext, options.Root, command,
 			)
@@ -223,6 +236,12 @@ func RunCLI(argv []string, output io.Writer, isTTY bool) (exitCode int) {
 			rendered, err := cliRenderSummary(summary)
 			if err != nil {
 				return writeError(err)
+			}
+			if controls != nil {
+				rendered, err = renderAuditReport(rendered, *controls)
+				if err != nil {
+					return writeError(err)
+				}
 			}
 			if !writeCLIOutput(output, rendered) {
 				return 2
@@ -255,6 +274,11 @@ func safeCLIError(
 			rendered = emergencyCLIOutput(format, command)
 		}
 	}()
+	if format == "audit-json" {
+		scan := safeCLIError(err, command, "summary-json", runtimeIdentity, runtimeContext, rootDigest)
+		rendered, _ = renderAuditReport(scan, unavailableControls("subject-not-verified"))
+		return rendered
+	}
 	if format == "summary-json" {
 		envelope, envelopeErr := buildErrorEnvelope(err, command, runtimeIdentity)
 		if envelopeErr != nil {
@@ -283,6 +307,9 @@ func emergencyCLIOutput(format, command string) []byte {
 		return []byte(emergencyErrorSARIF)
 	case "summary-json":
 		return emergencySummaryOutput(command)
+	case "audit-json":
+		rendered, _ := renderAuditReport(emergencySummaryOutput(command), unavailableControls("subject-not-verified"))
+		return rendered
 	default:
 		return []byte(emergencyErrorJSON)
 	}
@@ -309,8 +336,8 @@ func requestedHelp(argv []string) (string, bool) {
 		"scan -h":          "usage: security-guard scan <fast|full|ci> [options]\n",
 		"scan fast --help": "usage: security-guard scan fast --staged [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n",
 		"scan fast -h":     "usage: security-guard scan fast --staged [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n",
-		"scan full --help": "usage: security-guard scan full --ref SHA [--scope current-source|full-history] [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n",
-		"scan full -h":     "usage: security-guard scan full --ref SHA [--scope current-source|full-history] [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n",
+		"scan full --help": fullScanHelp,
+		"scan full -h":     fullScanHelp,
 		"scan ci --help":   "usage: security-guard scan ci --base SHA --candidate SHA --event PATH --git PATH --git-sha256 HEX [--root PATH] [--format human|json|sarif]\n",
 		"scan ci -h":       "usage: security-guard scan ci --base SHA --candidate SHA --event PATH --git PATH --git-sha256 HEX [--root PATH] [--format human|json|sarif]\n",
 		"canary --help":    "usage: security-guard canary [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n",
@@ -319,6 +346,9 @@ func requestedHelp(argv []string) (string, bool) {
 	value, ok := usage[key]
 	return value, ok
 }
+
+const fullScanHelp = "usage: security-guard scan full --ref SHA [--scope current-source|full-history] [--root PATH] [--format human|json|sarif|summary-json] [--git PATH --git-sha256 HEX]\n" +
+	"       a trusted policy with fullAdvisorySuiteSha256 enables a current-source control audit\n"
 
 func parseCLIOptions(argv []string, command, mode string, isTTY bool) (cliOptions, error) {
 	options := cliOptions{Format: defaultFormat(isTTY)}
@@ -367,6 +397,7 @@ func parseCLIOptions(argv []string, command, mode string, isTTY bool) (cliOption
 				return cliOptions{}, fail("config", "unsupported-format")
 			}
 			options.Format = value
+			options.ExplicitFormat = true
 		case "base":
 			options.Base = value
 		case "candidate":

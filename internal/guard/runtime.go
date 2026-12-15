@@ -73,10 +73,8 @@ func BootstrapRuntime(config RuntimeConfig) (*Runtime, error) {
 			return nil, err
 		}
 		if config.summaryWorkspace != nil {
-			for _, name := range []string{"XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
-				if _, exists := os.LookupEnv(name); exists {
-					return nil, fail("trust", "forbidden-runtime-environment")
-				}
+			if err := rejectSummaryEnvironment(); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -246,6 +244,15 @@ func rejectDangerousEnvironment() error {
 	for _, item := range os.Environ() {
 		name, _, _ := strings.Cut(item, "=")
 		if exact[name] || strings.HasPrefix(name, "DYLD_") || strings.HasPrefix(name, "GIT_") {
+			return fail("trust", "forbidden-runtime-environment")
+		}
+	}
+	return nil
+}
+
+func rejectSummaryEnvironment() error {
+	for _, name := range []string{"XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+		if _, exists := os.LookupEnv(name); exists {
 			return fail("trust", "forbidden-runtime-environment")
 		}
 	}

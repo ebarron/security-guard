@@ -16,7 +16,8 @@ security-guard scan full --ref FULL_COMMIT_ID [--scope current-source|full-histo
 All four commands accept `--root PATH`, `--git PATH --git-sha256 HEX`, and
 `--format human|json|summary-json`. Scans and canary also accept `sarif`.
 `--root` defaults to the current directory. Output defaults to `human` on
-a terminal and `json` otherwise. See `security-guard <command> --help`
+a terminal and `json` otherwise, except for an opted-in
+[full advisory audit](full-advisory.md). See `security-guard <command> --help`
 (for a scan, include the mode before `--help`).
 
 - `doctor` loads policy from `HEAD`, checks the repository object format,
@@ -37,6 +38,15 @@ a terminal and `json` otherwise. See `security-guard <command> --help`
   a clean worktree, and `--ref` equal to the full current `HEAD` ID. It scans
   Gitleaks history reachable from that commit, not all branches or reflogs.
   Zizmor, if configured, still checks workflows at the requested commit.
+
+### Full advisory audit
+
+The optional trusted config member `fullAdvisorySuiteSha256` enables both
+supported loopback control reports for ordinary current-source `scan full`.
+With the default output, the versioned audit report nests the existing
+scanner summary and adds separately reported,
+unauthenticated evidence. An absent report is `not-observed`, with no change
+to the scan decision or exit code. See [setup and the example](full-advisory.md).
 
 ### CI prototype
 
@@ -73,7 +83,8 @@ against the full official OASIS schema is not implemented.
 Use `--format summary-json` on `doctor`, `canary`, or either local scan. It
 emits one redacted JSON line, including on unresolved runs when stdout is
 writable. See the [schema](../schemas/summary.schema.json); Go also validates
-cross-field invariants beyond the schema.
+cross-field invariants beyond the schema. An opted-in full advisory audit
+without an explicit format wraps this summary under `scan`.
 
 - The 65,536-byte cap includes the newline. The first 128 findings in
   fingerprint order and first 64 distinct diagnostic codes in lexical order
@@ -116,14 +127,14 @@ The Git config, subprocess, and lazy-fetch surface was audited against
 `git version 2.54.0 (Apple Git-157)`; Git is measured, not version-pinned.
 Maintaining that audit claim across a Git upgrade requires rechecking that surface.
 
-For `summary-json`, `--root` must be an absolute, clean, existing directory
-path with no symlink components; the same rule applies to the current
-directory if `--root` is omitted. `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` are
-rejected for this format, in addition to the shared Git and loader environment
-checks. Other formats resolve relative and symlink root aliases before
-applying the original Git checks. Registered linked worktrees are supported
-when their Git metadata points back to the same worktree; arbitrary `.git`
-redirects are not.
+For `summary-json` and the opted-in audit, use an absolute, clean, existing
+directory path without symlink components; the same rule applies to the
+current directory if `--root` is omitted. `XDG_CACHE_HOME` and
+`XDG_CONFIG_HOME` are rejected in addition to the shared Git and loader
+environment checks. Other formats resolve relative and symlink root aliases
+before applying the original Git checks. Registered linked worktrees are
+supported when their Git metadata points back to the same worktree; arbitrary
+`.git` redirects are not.
 
 Full scans require a clean index and worktree with no non-ignored untracked
 files and accept only full lowercase SHA-1 or SHA-256 commit IDs matching the

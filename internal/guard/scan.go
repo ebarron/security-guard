@@ -15,6 +15,8 @@ type ScanRequest struct {
 	Base      string
 	Candidate string
 	EventPath string
+
+	controlEvidence **controlEvidenceProjection
 }
 
 type scanIdentity struct {
@@ -34,6 +36,14 @@ var scanFullIdentityCapturedHook func()
 var scanObjectsConsumedHook func()
 
 func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, returnedErr error) {
+	auditRequested := request.controlEvidence != nil && request.Mode == "full-ref" && request.Scope != "full-history"
+	var auditWorkspace *summaryWorkspace
+	var auditWorkspaceErr error
+	if auditRequested {
+		// Measure before Git discovery, but keep the legacy boundary unless
+		// trusted policy actually selects the path-free audit.
+		auditWorkspace, auditWorkspaceErr = captureSummaryWorkspace(request.Root)
+	}
 	root, err := filepath.EvalSymlinks(request.Root)
 	if err != nil || !filepath.IsAbs(root) {
 		return nil, fail("config", "repository-root-missing")
@@ -43,6 +53,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		return nil, err
 	}
 	defer runRoot.Cleanup()
+	summaryOnly := request.Mode != "ci" && runtimeContext.Config.summaryWorkspace != nil
 	repository := &GitRepository{
 		Root: root, Executable: runtimeContext.Git.Path,
 		ExecutableHash: runtimeContext.Git.SHA256,
@@ -116,6 +127,31 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 	}
 	if policy.Config.Repository.ObjectFormat != objectFormat {
 		return nil, fail("trust", "git-object-format-mismatch")
+	}
+	var audit *controlEvidenceProjection
+	if auditRequested && policy.Config.FullAdvisorySuiteSHA256 != "" {
+		projection := unavailableControls("subject-not-verified")
+		audit = &projection
+		*request.controlEvidence = audit
+		if auditWorkspaceErr != nil {
+			return nil, auditWorkspaceErr
+		}
+		if !runtimeContext.Config.TestMode {
+			if err := rejectSummaryEnvironment(); err != nil {
+				return nil, err
+			}
+		}
+		if !summaryGitVersion.MatchString(runtimeIdentity.Git.Version) {
+			return nil, fail("trust", "git-bootstrap-insecure")
+		}
+		repository.workspace = auditWorkspace
+		if err := repository.assertNoReplacementMetadata(); err != nil {
+			return nil, err
+		}
+		summaryOnly = true
+		if runtimeContext.Config.summaryIdentity == nil {
+			runtimeContext.Config.summaryIdentity = &summaryIdentityRecorder{}
+		}
 	}
 	if request.Scope != "" && !configuredAdapter(policy.Config.Adapters, "gitleaks") {
 		return nil, fail("config", "unsupported-option")
@@ -437,6 +473,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 							return blob.Bytes, nil
 						},
 						GitExecutable: runtimeContext.Git.Path,
+						summaryOnly:   summaryOnly,
 					},
 					adapter.Limits, requestIdentity, runRoot,
 				)
@@ -474,7 +511,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 	if scanObjectsConsumedHook != nil {
 		scanObjectsConsumedHook()
 	}
-	return buildRunEnvelope(runBuild{
+	result, err := buildRunEnvelope(runBuild{
 		Request: request, Identity: identity, Policy: policy,
 		RepositoryIdentity: repositoryIdentity, RepositoryEvidence: repositoryEvidence,
 		EvaluationTime: evaluationTime, RuntimeIdentity: runtimeIdentity,
@@ -483,8 +520,14 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		EventDigest: eventDigest, PolicyFindings: policyFindings,
 		WaiverSubjects:    waiverSubjects,
 		AdapterExecutions: executions, EnvironmentNames: environmentNames,
-		Errors: errorsList,
+		Errors:      errorsList,
+		SummaryOnly: summaryOnly,
 	})
+	if audit != nil && err == nil && ExitCode(result) != 2 {
+		*audit = readControlEvidence(repository.metadata.gitDir, *identity.CandidateCommit,
+			policy.Config.FullAdvisorySuiteSHA256, evaluationInstant)
+	}
+	return result, err
 }
 
 func resolveScanIdentity(repository *GitRepository, request ScanRequest) (scanIdentity, error) {
@@ -683,6 +726,7 @@ type runBuild struct {
 	AdapterExecutions  []adapterExecution
 	EnvironmentNames   []string
 	Errors             []GuardErrorRecord
+	SummaryOnly        bool
 }
 
 type adapterExecution struct {
@@ -886,7 +930,7 @@ func buildRunEnvelope(options runBuild) (*RunEnvelope, error) {
 		statusDigest := *options.Identity.StatusDigest
 		envelope.Inputs.StatusSnapshotDigest = &statusDigest
 	}
-	if err := FinalizeRun(envelope); err != nil {
+	if err := finalizeRun(envelope, options.SummaryOnly); err != nil {
 		return nil, err
 	}
 	return envelope, nil

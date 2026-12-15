@@ -118,6 +118,70 @@ func TestSummaryJSONCommandsExitAgreementAndDeterminism(t *testing.T) {
 	}
 }
 
+func TestSummaryJSONCommitsToCurrentSourcePathsWithoutPublishingThem(t *testing.T) {
+	fixture := newFixture(t, defaultTestLimits())
+	enableGitleaks(t, fixture, defaultTestLimits())
+	installFixtureCLI(t, fixture)
+	const name = "docs/reference.catalogue.component.txt"
+	if !secretLikeString(name) {
+		t.Fatal("benign filename no longer exercises the public-value filter")
+	}
+	writeFile(t, filepath.Join(fixture.Root, name), "ordinary reference information\n")
+	runGit(t, fixture.Root, "add", "--", name)
+	runGit(t, fixture.Root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+		"commit", "-qm", "add catalog filename")
+
+	names := strings.Split(strings.TrimSpace(runGit(t, fixture.Root, "ls-tree", "-r", "--name-only", "HEAD")), "\n")
+	scope := make([]string, 0, len(names))
+	for _, path := range names {
+		scope = append(scope, "gitleaks\x00current-source\x00"+path)
+	}
+	expected, err := boundedSummaryScope(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"scan", "fast", "--staged", "--root", fixture.Root, "--format"}
+	summary, status := runSummaryCLI(t, append(args, "summary-json")...)
+	assertSummaryResult(t, summary, status, "scan-fast", "accepted")
+	if summary.value.Subject.RequestedScope != expected ||
+		summary.value.Subject.ObservedScope != expected ||
+		bytes.Contains(summary.raw, []byte(name)) {
+		t.Fatal("summary must bind the full batch but never disclose a source path")
+	}
+	var legacy bytes.Buffer
+	if code := RunCLI(append(args, "json"), &legacy, false); code != 2 ||
+		!bytes.Contains(legacy.Bytes(), []byte(`"code":"evidence-redaction-failed"`)) ||
+		bytes.Contains(legacy.Bytes(), []byte(name)) {
+		t.Fatal("path-bearing output no longer fails closed")
+	}
+
+	// Scope omission must not exempt finding paths or other adapter scopes
+	// from the public-value filter, even when they repeat a Gitleaks path.
+	envelope := &RunEnvelope{Adapters: []AdapterRecord{{
+		ID: "gitleaks", ScopeKind: "current-source",
+		RequestedScope: []string{name}, ObservedScope: []string{name},
+	}}}
+	envelope.Inputs.RequestedScope = []string{name}
+	if err := assertSummaryRunEvidence(envelope); err != nil ||
+		envelope.Adapters[0].ObservedScope[0] != name || envelope.Inputs.RequestedScope[0] != name {
+		t.Fatal("summary checks must not modify the underlying evidence")
+	}
+	envelope.Findings = []Finding{{Locations: []FindingLocation{{Path: name}}}}
+	if err := assertSummaryRunEvidence(envelope); AsGuardError(err).Code != "evidence-redaction-failed" {
+		t.Fatal("finding path passed the summary evidence check")
+	}
+	envelope.Findings = nil
+	envelope.Inputs.RequestedScope = append(envelope.Inputs.RequestedScope, "unrelated.txt")
+	if err := assertSummaryRunEvidence(envelope); AsGuardError(err).Code != "evidence-redaction-failed" {
+		t.Fatal("scope that did not match the Gitleaks batch passed the summary evidence check")
+	}
+	envelope.Inputs.RequestedScope = nil
+	envelope.Adapters[0].ID = "zizmor"
+	if err := assertSummaryRunEvidence(envelope); AsGuardError(err).Code != "evidence-redaction-failed" {
+		t.Fatal("unrelated scope passed the summary evidence check")
+	}
+}
+
 func TestSummaryJSONBoundsRedactionAndSchemaStrictness(t *testing.T) {
 	fixture := newFixture(t, defaultTestLimits())
 	fixture.Runtime.Config.summaryIdentity = &summaryIdentityRecorder{}

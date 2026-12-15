@@ -87,17 +87,18 @@ type WaiverPolicy struct {
 }
 
 type Config struct {
-	Kind                   string                   `json:"kind"`
-	Version                int                      `json:"version"`
-	Profile                string                   `json:"profile"`
-	Network                string                   `json:"network"`
-	LockFile               string                   `json:"lockFile"`
-	AdapterDefinitionPaths []string                 `json:"adapterDefinitionPaths"`
-	WaiverFiles            []string                 `json:"waiverFiles"`
-	WaiverPolicy           WaiverPolicy             `json:"waiverPolicy"`
-	Repository             RepositoryPolicyIdentity `json:"repository"`
-	SubjectLimits          SubjectLimits            `json:"subjectLimits"`
-	Adapters               []ConfigAdapter          `json:"adapters"`
+	Kind                    string                   `json:"kind"`
+	Version                 int                      `json:"version"`
+	Profile                 string                   `json:"profile"`
+	Network                 string                   `json:"network"`
+	LockFile                string                   `json:"lockFile"`
+	AdapterDefinitionPaths  []string                 `json:"adapterDefinitionPaths"`
+	WaiverFiles             []string                 `json:"waiverFiles"`
+	WaiverPolicy            WaiverPolicy             `json:"waiverPolicy"`
+	Repository              RepositoryPolicyIdentity `json:"repository"`
+	SubjectLimits           SubjectLimits            `json:"subjectLimits"`
+	Adapters                []ConfigAdapter          `json:"adapters"`
+	FullAdvisorySuiteSHA256 string                   `json:"fullAdvisorySuiteSha256,omitempty"`
 }
 
 type VersionProbe struct {

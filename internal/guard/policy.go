@@ -210,7 +210,8 @@ func validateConfig(config Config) error {
 	if config.Kind != "security-guard/config" || config.Version != 1 ||
 		config.Profile == "" || config.Network != "deny" ||
 		len(config.Adapters) < 1 || len(config.Adapters) > 8 ||
-		len(config.AdapterDefinitionPaths) != len(config.Adapters) {
+		len(config.AdapterDefinitionPaths) != len(config.Adapters) ||
+		(config.FullAdvisorySuiteSHA256 != "" && allZero(config.FullAdvisorySuiteSHA256)) {
 		return fail("config", "schema-validation-failed")
 	}
 	if _, err := SafeRepositoryPath(config.LockFile); err != nil {
