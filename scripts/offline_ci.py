@@ -180,10 +180,29 @@ def exact_event_fixture(work, binary, seed, ref):
     failed = json.loads(result.stdout)
     require(result.returncode == 2 and not result.stderr and failed["exitCode"] == 2 and
             failed["diagnostics"] == ["git-object-integrity"], "shallow event did not fail commit integrity")
+    expect_failed_audit(binary, shallow, ref,
+                        "Scan incomplete: Guard failed before resolving the advisory policy (exit 2).")
     git(seed, "switch", "-q", "-c", "later-fixture-cases", ref)
     print("Depth one failed commit integrity; the exact event checkout preserved both parents as main advanced.",
           flush=True)
     return full
+
+
+def verify_runner_snapshot(work, revision):
+    # /source is a read-only mount of the runner's checkout. Probe only Git
+    # discovery there; the scanner fixtures still use disposable repositories.
+    foreign = SOURCE.stat().st_uid != os.geteuid()
+    if foreign:
+        old = subprocess.run(["/usr/bin/git", "rev-parse", "HEAD"], cwd=SOURCE, capture_output=True,
+                             env=advisory_audit.GIT_ENV, timeout=30)
+        require(old.returncode == 128 and b"detected dubious ownership" in old.stderr,
+                "expected Git to reject the unstaged runner-owned mount")
+    snapshot = advisory_audit.copy_subject(SOURCE, work / "staged-runner-source")
+    require(snapshot.stat().st_uid == os.geteuid() and (snapshot / ".git").stat().st_uid == os.geteuid() and
+            git(snapshot, "rev-parse", "--verify", "HEAD", env=advisory_audit.GIT_ENV).decode().strip() == revision,
+            "expected the private snapshot to preserve exact Git identity without an ownership override")
+    print(f"Private snapshot preserved exact Git identity without an override (foreign runner ownership: {foreign}).",
+          flush=True)
 
 
 def verify_timeout_diagnostic(binary, checkout, ref):
@@ -200,8 +219,29 @@ def verify_timeout_diagnostic(binary, checkout, ref):
     print("A scan timeout yields only a fixed incomplete-audit diagnostic.", flush=True)
 
 
+def verify_incomplete_output(binary, checkout, ref):
+    original_run = subprocess.run
+    unknown = {"kind": "security-guard/summary", "version": 1, "command": "scan-full", "exitCode": 2,
+               "diagnostics": ["unpublished-unknown-diagnostic"]}
+    cases = (
+        (compact_json(unknown) + b"\n", "Scan incomplete: Guard reported an operational error (exit 2)."),
+        (b"{unpublished-malformed-output\n", "Could not verify the committed config, scanner execution, or bounded report."),
+    )
+    for data, diagnostic in cases:
+        def fake_guard(argv, *args, **kwargs):
+            if argv[0] != binary:
+                return original_run(argv, *args, **kwargs)
+            return subprocess.CompletedProcess(argv, 2, stdout=data, stderr=b"")
+
+        with patch.object(subprocess, "run", side_effect=fake_guard):
+            expect_failed_audit(binary, checkout, ref, diagnostic)
+    print("Malformed output and unknown codes remain incomplete without publishing supplied text.", flush=True)
+
+
 def replay(work, tested, hosted_revision=None):
     binary, revision = build_guard(work, hosted_revision)
+    if hosted_revision:
+        verify_runner_snapshot(work, revision)
     seed = work / "seed"
     seed.mkdir()
     git(seed, "init", "-q", "--template=", "--object-format=sha1", "--initial-branch=main")
@@ -325,6 +365,10 @@ def replay(work, tested, hosted_revision=None):
     if hosted_revision:
         # Ref mismatch must not scan HEAD as a fallback.
         expect_failed_audit(binary, clone, other_ref, "Subject checkout does not match the event.")
+        linked = work / "linked-git-dir"
+        linked.mkdir()
+        (linked / ".git").symlink_to(clone / ".git", target_is_directory=True)
+        expect_failed_audit(binary, linked, ref, "Expected a standalone Git checkout.")
 
         # A plain reviewed profile still uses the path-free scanner-only summary.
         config.pop("fullAdvisorySuiteSha256")
@@ -342,6 +386,11 @@ def replay(work, tested, hosted_revision=None):
                 "full advisory preset not configured" in plain_report and
                 f"{scope['count']} entries (SHA-256 `{scope['digest']}`)" in plain_report,
                 "unconfigured fixture should have a bounded, clean scanner-only decision")
+        verify_incomplete_output(binary, clone, plain_ref)
+
+        # Snapshotting must not discard local Git config that Guard rejects.
+        git(clone, "config", "--local", "core.hooksPath", "/dev/null")
+        expect_failed_audit(binary, clone, plain_ref, "Scan incomplete: Guard reported an operational error (exit 2).")
 
         # A trusted but unsupported scanner digest is a workflow error, never clean.
         lock_path = seed / ".security-guard/tools.lock.json"
