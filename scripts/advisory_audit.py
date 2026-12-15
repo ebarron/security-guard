@@ -39,6 +39,8 @@ def project(output, code, ref, opt_in):
           "Missing or out-of-bounds scan result.")
     document = json.loads(output)
     if opt_in:
+        if code == 2 and document["kind"] == "security-guard/error":
+            raise AuditError("Scan incomplete: Guard failed before resolving the advisory policy (exit 2).")
         check(document["kind"] == "security-guard/audit" and document["version"] == 1,
               "Missing full-advisory report.")
         scan = document["scan"]
@@ -118,8 +120,6 @@ def run(binary, checkout, ref):
             capture_output=True, timeout=600,
         )
         check(not result.stderr and result.returncode in (0, 1, 2), "Guard did not complete normally.")
-        if opt_in and result.returncode == 2 and b'"kind":"security-guard/error"' in result.stdout[:512]:
-            raise AuditError("Scan incomplete: Guard failed before resolving the advisory policy (exit 2).")
         return project(result.stdout, result.returncode, ref, opt_in)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         raise AuditError("Could not verify the committed config, scanner execution, or bounded report.") from None

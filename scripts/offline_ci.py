@@ -291,7 +291,16 @@ def replay(work, tested, hosted_revision=None):
         git(work, "clone", "-q", "--no-local", "--no-tags", seed, unsupported)
         expect_failed_audit(binary, unsupported, git(unsupported, "rev-parse", "HEAD").decode().strip(),
                             "Scan incomplete: Guard reported an operational error (exit 2).")
-        print("Hosted workflow verified scanner-only output, wrong checkout and unsupported tool errors.", flush=True)
+
+        config["fullAdvisorySuiteSha256"] = "invalid-suite-digest"
+        config_path.write_bytes(compact_json(config) + b"\n")
+        lock_path.write_bytes(LOCK.read_bytes())
+        git(seed, "commit", "-qam", "Declare malformed advisory policy")
+        invalid = work / "invalid"
+        git(work, "clone", "-q", "--no-local", "--no-tags", seed, invalid)
+        expect_failed_audit(binary, invalid, git(invalid, "rev-parse", "HEAD").decode().strip(),
+                            "Scan incomplete: Guard failed before resolving the advisory policy (exit 2).")
+        print("Hosted workflow verified scanner-only output and fail-closed checkout, tool and policy errors.", flush=True)
 
 
 def expect_failed_audit(binary, checkout, ref, expected):

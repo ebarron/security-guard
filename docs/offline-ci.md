@@ -43,9 +43,9 @@ scanner output, or reports are uploaded as artifacts.
   [reusable workflow](github-advisory.md) at the same commit, exercising the
   hosted callee identity and disposable fixture lane. It also checks the
   hosted projection with malformed evidence, plain policy, an incorrect
-  subject ref, and a mismatched scanner digest. This lane never checks out
-  or executes a consuming repository. The six baseline jobs still run for
-  both fork pull requests and pushes to `main`.
+  subject ref, malformed advisory policy and a mismatched scanner digest.
+  This lane never checks out or executes a consuming repository. The six
+  baseline jobs still run for fork pull requests and pushes to `main`.
 
 ## Reproduce and triage
 
