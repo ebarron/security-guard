@@ -54,9 +54,13 @@ The network-disabled container verifies scanner archive and executable
 digests and the exact versions against the [managed lock][lock]. The
 ordinary Guard CLI then verifies the configured binaries against the
 repo-owned lock. Custom scanner builds or versions are not provisioned;
-an unsupported lock results in an incomplete audit. The consumer tree is
-read-only and is used only as scan data. Keep the committed config within
-64 KiB for the hosted format selection.
+an unsupported lock results in an incomplete audit. The consumer checkout
+is mounted read-only and copied as data into a private, container-owned
+directory without following symlinks or preserving host ownership. Guard
+checks the exact event SHA, Git metadata and objects on that copy; it does
+not trust foreign Git ownership or discard Git configuration. Use a
+standalone checkout, not a linked worktree. Keep the committed config
+within 64 KiB for the hosted format selection.
 
 The job summary shows the exact subject and Guard refs, scope count and
 digest, finding counts, and the Guard decision. No artifact or native
@@ -89,7 +93,8 @@ deployed controls and live freshness are not observed.
 The hosted fixture also tests a merge commit after the default branch
 advances: depth one fails commit integrity, while a full fetch and exact
 checkout verify the original event scope through the ordinary audit code.
-It checks timeout reporting without waiting out the real scan budget.
+It checks the runner-owned mount handoff, rejection of disallowed Git
+configuration, and redaction on timeouts or invalid scanner reports.
 
 Only the selected current-source checks are covered. This is not history
 coverage, dependency analysis, provider evidence, an attestation, or

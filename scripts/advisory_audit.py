@@ -1,11 +1,17 @@
 """Publish only the bounded projection of a hosted, current-source scan."""
 
 import json
+from pathlib import Path
 import re
+import shutil
+import stat
 import subprocess
+import tempfile
 
 
 LOCAL_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C", "LC_ALL": "C"}
+GIT_ENV = {**LOCAL_ENV, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
 # Per-scan budget, separate from the job limit for checkout, provisioning and build.
 SCAN_TIMEOUT_SECONDS = 900
 CONTROLS = ("direct-https-minimum-tls-1-3", "cookie-auth-mutation-origin")
@@ -97,36 +103,54 @@ def project(output, code, ref, opt_in):
     return "\n".join(lines)
 
 
+def copy_subject(checkout, destination):
+    # A runner-owned bind mount is foreign to Git running as container root.
+    # Copy without preserving ownership or following links. Keep the Git
+    # objects and metadata intact so Guard still verifies the actual checkout.
+    try:
+        check(stat.S_ISDIR((checkout / ".git").lstat().st_mode), "Expected a standalone Git checkout.")
+        snapshot = shutil.copytree(checkout, destination, symlinks=True)
+        check(stat.S_ISDIR((snapshot / ".git").lstat().st_mode), "Expected a standalone Git checkout.")
+        return snapshot
+    except OSError:
+        raise AuditError("Could not stage a private subject checkout.") from None
+
+
+def scan_subject(binary, checkout, ref):
+    def git(*args):
+        return subprocess.check_output(
+            ["/usr/bin/git", "--no-replace-objects", *args],
+            cwd=checkout, env=GIT_ENV, stderr=subprocess.DEVNULL, timeout=30,
+        )
+
+    check(git("rev-parse", "--verify", "HEAD").strip() == ref.encode(), "Subject checkout does not match the event.")
+    # Select the existing output format only. Guard itself validates and loads
+    # all policy (including the tool lock) from the exact trusted HEAD.
+    config_blob = "HEAD:.security-guard/config.json"
+    size = int(git("cat-file", "-s", config_blob))
+    check(0 < size <= 65_536, "Missing or out-of-bounds committed Guard config.")
+    config = json.loads(git("cat-file", "blob", config_blob))
+    check(isinstance(config, dict), "Invalid committed Guard config.")
+    opt_in = "fullAdvisorySuiteSha256" in config
+    args = [] if opt_in else ["--format", "summary-json"]
+    try:
+        result = subprocess.run(
+            [binary, "scan", "full", "--ref", ref, *args], cwd=checkout, env=LOCAL_ENV,
+            capture_output=True, timeout=SCAN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise AuditError(
+            f"Scan incomplete: Guard exceeded the {SCAN_TIMEOUT_SECONDS}-second scan budget."
+        ) from None
+    check(not result.stderr and result.returncode in (0, 1, 2), "Guard did not complete normally.")
+    return project(result.stdout, result.returncode, ref, opt_in)
+
+
 def run(binary, checkout, ref):
     try:
         check(exact_sha(ref), "Expected an exact GitHub subject commit.")
-
-        def git(*args):
-            return subprocess.check_output(
-                ["/usr/bin/git", "-c", f"safe.directory={checkout}", *args],
-                cwd=checkout, env=LOCAL_ENV, stderr=subprocess.DEVNULL, timeout=30,
-            )
-
-        check(git("rev-parse", "--verify", "HEAD").strip() == ref.encode(), "Subject checkout does not match the event.")
-        # Select the existing output format only. Guard itself validates and loads
-        # all policy (including the tool lock) from the exact trusted HEAD.
-        config_blob = "HEAD:.security-guard/config.json"
-        size = int(git("cat-file", "-s", config_blob))
-        check(0 < size <= 65_536, "Missing or out-of-bounds committed Guard config.")
-        config = json.loads(git("cat-file", "blob", config_blob))
-        check(isinstance(config, dict), "Invalid committed Guard config.")
-        opt_in = "fullAdvisorySuiteSha256" in config
-        args = [] if opt_in else ["--format", "summary-json"]
-        try:
-            result = subprocess.run(
-                [binary, "scan", "full", "--ref", ref, *args], cwd=checkout, env=LOCAL_ENV,
-                capture_output=True, timeout=SCAN_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired:
-            raise AuditError(
-                f"Scan incomplete: Guard exceeded the {SCAN_TIMEOUT_SECONDS}-second scan budget."
-            ) from None
-        check(not result.stderr and result.returncode in (0, 1, 2), "Guard did not complete normally.")
-        return project(result.stdout, result.returncode, ref, opt_in)
+        with tempfile.TemporaryDirectory(prefix="guard-audit-") as directory:
+            snapshot = copy_subject(checkout, Path(directory) / "subject")
+            return scan_subject(binary, snapshot, ref)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         raise AuditError("Could not verify the committed config, scanner execution, or bounded report.") from None
