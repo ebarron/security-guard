@@ -1,15 +1,17 @@
 # security-guard
 
-security-guard gives teams a consistent way to run repository security checks
-and understand the result. It checks an exact Git snapshot against reviewed
-policy using pinned scanners. You can see what was scanned, what needs fixing,
-and which checks couldn't complete.
+Security Guard checks exact Git snapshots against reviewed policy. It shows
+what was scanned, what needs attention, and what couldn't be verified.
 
-It answers three questions:
+Set up [automated advisory audits](docs/github-advisory.md) once: commit a
+reviewed profile and tool lock, and add one GitHub Actions workflow call
+pinned to a full commit SHA. Default-branch audits then run unattended and
+offline, with verified, locked Zizmor and Gitleaks binaries when configured,
+and report findings in a redacted summary.
 
-- What security issues need attention?
-- Exactly which code, policy, and scanner versions produced this result?
-- Did all configured checks complete, or is part of the result unknown?
+Local audits can also show scoped, unverified loopback test results.
+Security Guard's own [offline regression suite](docs/offline-ci.md) runs
+automatically on pull requests and pushes to `main`.
 
 [Checks](#checks) · [Getting started](#getting-started) ·
 [Daily use](#daily-use) · [Reading a result](#reading-a-result) ·
