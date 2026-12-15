@@ -16,7 +16,8 @@ security-guard scan full --ref FULL_COMMIT_ID [--scope current-source|full-histo
 All four commands accept `--root PATH`, `--git PATH --git-sha256 HEX`, and
 `--format human|json|summary-json`. Scans and canary also accept `sarif`.
 `--root` defaults to the current directory. Output defaults to `human` on
-a terminal and `json` otherwise. See `security-guard <command> --help`
+a terminal and `json` otherwise, except for an opted-in
+[full advisory audit](full-advisory.md). See `security-guard <command> --help`
 (for a scan, include the mode before `--help`).
 
 - `doctor` loads policy from `HEAD`, checks the repository object format,
@@ -37,6 +38,15 @@ a terminal and `json` otherwise. See `security-guard <command> --help`
   a clean worktree, and `--ref` equal to the full current `HEAD` ID. It scans
   Gitleaks history reachable from that commit, not all branches or reflogs.
   Zizmor, if configured, still checks workflows at the requested commit.
+
+### Full advisory audit
+
+The optional trusted config member `fullAdvisorySuiteSha256` enables both
+supported loopback control reports for ordinary current-source `scan full`.
+With the default output, the versioned audit report nests the existing
+scanner summary and adds separately reported,
+unauthenticated evidence. An absent report is `not-observed`, with no change
+to the scan decision or exit code. See [setup and the example](full-advisory.md).
 
 ### CI prototype
 
@@ -73,7 +83,8 @@ against the full official OASIS schema is not implemented.
 Use `--format summary-json` on `doctor`, `canary`, or either local scan. It
 emits one redacted JSON line, including on unresolved runs when stdout is
 writable. See the [schema](../schemas/summary.schema.json); Go also validates
-cross-field invariants beyond the schema.
+cross-field invariants beyond the schema. An opted-in full advisory audit
+without an explicit format wraps this summary under `scan`.
 
 - The 65,536-byte cap includes the newline. The first 128 findings in
   fingerprint order and first 64 distinct diagnostic codes in lexical order

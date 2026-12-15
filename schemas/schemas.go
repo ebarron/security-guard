@@ -17,7 +17,7 @@ import (
 const Base = "https://security-guard.dev/schemas/prototype/v0.1"
 
 var names = []string{
-	"adapter-definition", "adapter-response", "config", "error", "event",
+	"adapter-definition", "adapter-response", "audit", "config", "control-evidence", "error", "event",
 	"finding", "run", "sarif-2.1.0-profile", "summary", "tool-lock", "waiver",
 }
 
@@ -232,8 +232,9 @@ func definitions() map[string]map[string]any {
 			"type": "string", "minLength": 32, "maxLength": 4096,
 			"pattern": `^\.security-guard/waivers/[^/\\*?\[\]\x00-\x1f\x7f]+\.json$`,
 		}, 0, 1000, true),
-		"waiverPolicy": waiverPolicy,
-		"repository":   repository,
+		"waiverPolicy":            waiverPolicy,
+		"repository":              repository,
+		"fullAdvisorySuiteSha256": digest,
 		"subjectLimits": strictObject(map[string]any{
 			"maxManifestEntries": positiveInteger(), "maxWorkflowFiles": positiveInteger(),
 			"maxWorkflowBytes": positiveInteger(), "maxAggregateWorkflowBytes": positiveInteger(),
@@ -409,11 +410,13 @@ func definitions() map[string]map[string]any {
 	errorSchema := errorSchemaDefinition(digest, runtimeIdentity, diagnostic)
 	sarif := sarifSchemaDefinition(digest, safePath)
 	summary := summarySchemaDefinition(digest)
+	controlEvidence, audit := controlEvidenceSchemas()
 	return map[string]map[string]any{
 		"config": config, "tool-lock": toolLock, "adapter-definition": adapterDefinition,
 		"event": event, "finding": finding, "adapter-response": adapterResponse,
 		"run": run, "error": errorSchema, "sarif-2.1.0-profile": sarif,
 		"summary": summary, "waiver": waiver,
+		"control-evidence": controlEvidence, "audit": audit,
 	}
 }
 

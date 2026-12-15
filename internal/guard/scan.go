@@ -15,6 +15,8 @@ type ScanRequest struct {
 	Base      string
 	Candidate string
 	EventPath string
+
+	controlEvidence **controlEvidenceProjection
 }
 
 type scanIdentity struct {
@@ -116,6 +118,16 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 	}
 	if policy.Config.Repository.ObjectFormat != objectFormat {
 		return nil, fail("trust", "git-object-format-mismatch")
+	}
+	var audit *controlEvidenceProjection
+	if request.controlEvidence != nil && request.Mode == "full-ref" && request.Scope != "full-history" &&
+		policy.Config.FullAdvisorySuiteSHA256 != "" {
+		projection := unavailableControls("subject-not-verified")
+		audit = &projection
+		*request.controlEvidence = audit
+		if runtimeContext.Config.summaryIdentity == nil {
+			runtimeContext.Config.summaryIdentity = &summaryIdentityRecorder{}
+		}
 	}
 	if request.Scope != "" && !configuredAdapter(policy.Config.Adapters, "gitleaks") {
 		return nil, fail("config", "unsupported-option")
@@ -474,7 +486,7 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 	if scanObjectsConsumedHook != nil {
 		scanObjectsConsumedHook()
 	}
-	return buildRunEnvelope(runBuild{
+	result, err := buildRunEnvelope(runBuild{
 		Request: request, Identity: identity, Policy: policy,
 		RepositoryIdentity: repositoryIdentity, RepositoryEvidence: repositoryEvidence,
 		EvaluationTime: evaluationTime, RuntimeIdentity: runtimeIdentity,
@@ -485,6 +497,11 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		AdapterExecutions: executions, EnvironmentNames: environmentNames,
 		Errors: errorsList,
 	})
+	if audit != nil && err == nil && ExitCode(result) != 2 {
+		*audit = readControlEvidence(repository.metadata.gitDir, *identity.CandidateCommit,
+			policy.Config.FullAdvisorySuiteSHA256, evaluationInstant)
+	}
+	return result, err
 }
 
 func resolveScanIdentity(repository *GitRepository, request ScanRequest) (scanIdentity, error) {
