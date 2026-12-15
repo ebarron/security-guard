@@ -41,7 +41,12 @@ its `ubuntu-24.04-arm` hosted runners.
 
 The workflow uses [the called job's workflow identity][context] to check
 out and build its own exact source, and the caller event identity to check
-out the subject. It rejects a branch or tag pin to the reusable workflow.
+out the subject. The subject checkout fetches full ancestry but checks out
+only the event SHA: Guard verifies the commit parent graph even though it
+does not scan historical content. A shallow checkout can fail this
+verification. An event whose commit is no longer fetchable fails rather
+than falling back to the current branch tip. The workflow rejects a branch
+or tag pin to the reusable workflow.
 The checkout action is SHA-pinned and persists no credentials. Provisioning
 can fetch the digest-pinned Go image, checked Go modules and approved
 public archives; it does not fetch or run tools specified by the caller.
@@ -62,10 +67,13 @@ scanner output is published:
 - Guard `1`: blocking findings were reported by Guard. The advisory job
   still completes successfully; read the summary, not the green check,
   for the audit decision.
-- Guard `2`, provisioning failure, or invalid output: the job fails
-  visibly and there is no completed audit. For details reproduce the
-  scan locally at the exact subject with the same reviewed Guard source
-  and locked tools.
+- Guard `2`, provisioning failure, timeout, or invalid output: the job
+  fails visibly and there is no completed audit. The scan has a
+  900-second budget within the 25-minute job limit. The wrapper reports
+  elapsed audit time and a fixed diagnostic for scan timeouts; it does not
+  publish partial results. A larger checkout may exceed these limits.
+  For details reproduce the scan locally at the exact subject with the
+  same reviewed Guard source and locked tools.
 
 If the [full advisory preset](full-advisory.md) is committed, the audit uses
 the ordinary preset output without overriding its format. A fresh hosted
@@ -77,6 +85,11 @@ wrong-subject, wrong-suite and malformed synthetic evidence. Even matching
 results are unauthenticated (`reported-unverified`); they never change
 the scanner decision. Ingress TLS, certificate renewal, preproduction,
 deployed controls and live freshness are not observed.
+
+The hosted fixture also tests a merge commit after the default branch
+advances: depth one fails commit integrity, while a full fetch and exact
+checkout verify the original event scope through the ordinary audit code.
+It checks timeout reporting without waiting out the real scan budget.
 
 Only the selected current-source checks are covered. This is not history
 coverage, dependency analysis, provider evidence, an attestation, or
