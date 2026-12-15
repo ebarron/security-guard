@@ -1,0 +1,99 @@
+name: Security Guard advisory audit
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  advisory:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Bind called workflow and audit subject
+        id: binding
+        env:
+          GUARD_REPOSITORY: ${{ job.workflow_repository }}
+          GUARD_SHA: ${{ job.workflow_sha }}
+          GUARD_WORKFLOW: ${{ job.workflow_ref }}
+          CALLER_WORKFLOW: ${{ github.workflow_ref }}
+          CALLER_SHA: ${{ github.workflow_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          canonical=ebarron/security-guard
+          expected="$canonical/.github/workflows/advisory.yml"
+          if [[ "$GUARD_REPOSITORY" != "$canonical" || ! "$GUARD_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$GUARD_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            echo 'Cannot verify the Security Guard workflow source.'
+            exit 2
+          fi
+
+          # Only the standalone repository's own PR CI can exercise the
+          # synthetic lane. It never checks out a consumer subject.
+          if [[ "$GITHUB_REPOSITORY" == "$canonical" && "$PR_HEAD_REPOSITORY" == "$canonical" &&
+                "$GITHUB_EVENT_NAME" == pull_request && "$CALLER_SHA" == "$GITHUB_SHA" &&
+                "$CALLER_WORKFLOW" == "$canonical/.github/workflows/ci.yml@refs/pull/"*"/merge" &&
+                "$GUARD_SHA" == "$CALLER_SHA" && "$GUARD_WORKFLOW" == "$expected@"* ]]; then
+            printf 'mode=fixture\nguard_sha=%s\n' "$GUARD_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$GUARD_WORKFLOW" != "$expected@$GUARD_SHA" ]]; then
+            echo 'Call the advisory workflow by its full commit SHA (not a branch or tag).'
+            exit 2
+          fi
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$CALLER_SHA" != "$GITHUB_SHA" ||
+                -z "$DEFAULT_BRANCH" || "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo 'Advisory audits require the exact caller default-branch event commit.'
+            exit 2
+          fi
+          case "$GITHUB_EVENT_NAME" in
+            push|schedule|workflow_dispatch)
+              printf 'mode=consumer\nguard_sha=%s\n' "$GUARD_SHA" >> "$GITHUB_OUTPUT" ;;
+            *) echo 'Only default-branch push, schedule and workflow_dispatch are supported.'; exit 2 ;;
+          esac
+
+      - name: Check out the exact called workflow source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ebarron/security-guard
+          ref: ${{ steps.binding.outputs.guard_sha }}
+          path: guard-src
+          persist-credentials: false
+      - name: Verify Guard source and provision locked inputs
+        env:
+          GUARD_SHA: ${{ steps.binding.outputs.guard_sha }}
+        working-directory: guard-src
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$GUARD_SHA"
+          bash scripts/offline-ci.sh provision "$RUNNER_TEMP/security-guard-inputs"
+
+      - name: Check out the exact consumer commit as data
+        if: steps.binding.outputs.mode == 'consumer'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: subject-src
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Report the offline advisory audit
+        if: steps.binding.outputs.mode == 'consumer'
+        env:
+          GUARD_SHA: ${{ steps.binding.outputs.guard_sha }}
+        working-directory: guard-src
+        run: |
+          set -euo pipefail
+          bash scripts/offline-ci.sh consumer-audit "$RUNNER_TEMP/security-guard-inputs" \
+            "$GITHUB_WORKSPACE/subject-src" "$GITHUB_SHA" "$GUARD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Exercise the hosted workflow on a disposable consumer
+        if: steps.binding.outputs.mode == 'fixture'
+        env:
+          GUARD_SHA: ${{ steps.binding.outputs.guard_sha }}
+        working-directory: guard-src
+        run: bash scripts/offline-ci.sh advisory-fixture "$RUNNER_TEMP/security-guard-inputs" "$GUARD_SHA"
