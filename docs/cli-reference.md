@@ -127,14 +127,14 @@ The Git config, subprocess, and lazy-fetch surface was audited against
 `git version 2.54.0 (Apple Git-157)`; Git is measured, not version-pinned.
 Maintaining that audit claim across a Git upgrade requires rechecking that surface.
 
-For `summary-json`, `--root` must be an absolute, clean, existing directory
-path with no symlink components; the same rule applies to the current
-directory if `--root` is omitted. `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` are
-rejected for this format, in addition to the shared Git and loader environment
-checks. Other formats resolve relative and symlink root aliases before
-applying the original Git checks. Registered linked worktrees are supported
-when their Git metadata points back to the same worktree; arbitrary `.git`
-redirects are not.
+For `summary-json` and the opted-in audit, use an absolute, clean, existing
+directory path without symlink components; the same rule applies to the
+current directory if `--root` is omitted. `XDG_CACHE_HOME` and
+`XDG_CONFIG_HOME` are rejected in addition to the shared Git and loader
+environment checks. Other formats resolve relative and symlink root aliases
+before applying the original Git checks. Registered linked worktrees are
+supported when their Git metadata points back to the same worktree; arbitrary
+`.git` redirects are not.
 
 Full scans require a clean index and worktree with no non-ignored untracked
 files and accept only full lowercase SHA-1 or SHA-256 commit IDs matching the

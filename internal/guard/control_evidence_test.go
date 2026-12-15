@@ -214,3 +214,90 @@ func TestFullAdvisoryAuditUsesTrustedOptInAndPreservesScannerDecision(t *testing
 		t.Fatal("scan error was obscured by supplied control evidence")
 	}
 }
+
+func TestFullAdvisoryAuditKeepsVerifiedScopeAndRejectsSensitiveFindings(t *testing.T) {
+	fixture := newFixture(t, defaultTestLimits())
+	enableGitleaks(t, fixture, defaultTestLimits())
+	installFixtureCLI(t, fixture)
+	const collision = "docs/reference.catalogue.component.txt"
+	const unredacted = "docs/gitleaks-unredacted-fixture.txt"
+	if !secretLikeString(collision) {
+		t.Fatal("harmless filename no longer exercises redaction")
+	}
+	suite := SHA256([]byte("fixture-suite"))
+	fixture.Config.FullAdvisorySuiteSHA256 = suite
+	writeJSONFile(t, filepath.Join(fixture.Root, ConfigPath), fixture.Config)
+	writeFile(t, filepath.Join(fixture.Root, collision), "ordinary reference information\n")
+	commit := func() string {
+		runGit(t, fixture.Root, "add", "--all")
+		runGit(t, fixture.Root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+			"commit", "-qm", "record fixture source")
+		return strings.TrimSpace(runGit(t, fixture.Root, "rev-parse", "HEAD"))
+	}
+	head := commit()
+	scan := func(ref string, want int, args ...string) []byte {
+		t.Helper()
+		var output bytes.Buffer
+		status := RunCLI(append([]string{"scan", "full", "--root", fixture.Root, "--ref", ref}, args...), &output, false)
+		if status != want {
+			t.Fatalf("scan exit=%d, wanted %d", status, want)
+		}
+		for _, private := range []string{fixture.Root, collision, unredacted, "SECURITY_GUARD_LEAK_CANARY"} {
+			if bytes.Contains(output.Bytes(), []byte(private)) {
+				t.Fatal("scan leaked a path or unredacted canary")
+			}
+		}
+		return output.Bytes()
+	}
+	withEvidence := func(ref string) {
+		t.Helper()
+		writeFile(t, filepath.Join(fixture.Root, ".git", controlEvidenceFile),
+			controlFixture(ref, suite, fixture.Runtime.Config.Now(), tlsClaim+","+originClaim))
+	}
+	withEvidence(head)
+	report, err := DecodeSchemaStrict[auditReport]("audit", scan(head, 0))
+	if err != nil || report.ControlEvidence.Diagnostic != "none" ||
+		report.ControlEvidence.Loopback[0].Status != "reported-unverified" ||
+		report.ControlEvidence.Loopback[1].Status != "reported-unverified" {
+		t.Fatal("complete audit did not project matching unverified claims")
+	}
+	summary, err := DecodeSchemaStrict[Summary]("summary", report.Scan)
+	if err != nil || validateSummary(&summary) != nil || summary.Decision != "accepted" {
+		t.Fatal("invalid scanner summary")
+	}
+	var paths []string
+	for _, path := range strings.Split(strings.TrimSpace(runGit(t, fixture.Root, "ls-tree", "-r", "--name-only", head)), "\n") {
+		paths = append(paths, "gitleaks\x00current-source\x00"+path)
+		if strings.HasPrefix(path, ".github/workflows/") && (strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".yaml")) {
+			paths = append(paths, "zizmor\x00current-source\x00"+path)
+		}
+	}
+	expected, err := boundedSummaryScope(paths)
+	if err != nil || summary.Subject.RequestedScope != expected || summary.Subject.ObservedScope != expected {
+		t.Fatal("audit did not bind every entry in the locked scanner scope")
+	}
+	if explicit := scan(head, 0, "--format", "summary-json"); !bytes.Equal(bytes.TrimSpace(explicit), report.Scan) {
+		t.Fatal("audit summary differs from the explicit path-free result")
+	}
+	if raw := scan(head, 2, "--format", "json"); !bytes.Contains(raw, []byte("evidence-redaction-failed")) {
+		t.Fatal("the path-bearing format stopped failing closed")
+	}
+
+	for _, tc := range []struct{ file, content, diagnostic string }{
+		{collision, "HARMLESS_SECURITY_CANARY_REJECT\n", "evidence-redaction-failed"},
+		{unredacted, "ordinary reference information\n", "gitleaks-redaction-failed"},
+	} {
+		runGit(t, fixture.Root, "checkout", "--detach", head)
+		writeFile(t, filepath.Join(fixture.Root, tc.file), tc.content)
+		ref := commit()
+		withEvidence(ref)
+		denied, err := DecodeSchemaStrict[auditReport]("audit", scan(ref, 2))
+		if err != nil || denied.ControlEvidence != unavailableControls("subject-not-verified") {
+			t.Fatal("a scanner failure allowed control evidence to be projected")
+		}
+		summary, err := DecodeSchemaStrict[Summary]("summary", denied.Scan)
+		if err != nil || summary.ExitCode != 2 || !containsString(summary.Diagnostics, tc.diagnostic) {
+			t.Fatalf("scanner failure lost the expected fixed diagnostic %s", tc.diagnostic)
+		}
+	}
+}

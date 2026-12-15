@@ -36,6 +36,14 @@ var scanFullIdentityCapturedHook func()
 var scanObjectsConsumedHook func()
 
 func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, returnedErr error) {
+	auditRequested := request.controlEvidence != nil && request.Mode == "full-ref" && request.Scope != "full-history"
+	var auditWorkspace *summaryWorkspace
+	var auditWorkspaceErr error
+	if auditRequested {
+		// Measure before Git discovery, but keep the legacy boundary unless
+		// trusted policy actually selects the path-free audit.
+		auditWorkspace, auditWorkspaceErr = captureSummaryWorkspace(request.Root)
+	}
 	root, err := filepath.EvalSymlinks(request.Root)
 	if err != nil || !filepath.IsAbs(root) {
 		return nil, fail("config", "repository-root-missing")
@@ -121,11 +129,26 @@ func Scan(request ScanRequest, runtimeContext *Runtime) (envelope *RunEnvelope, 
 		return nil, fail("trust", "git-object-format-mismatch")
 	}
 	var audit *controlEvidenceProjection
-	if request.controlEvidence != nil && request.Mode == "full-ref" && request.Scope != "full-history" &&
-		policy.Config.FullAdvisorySuiteSHA256 != "" {
+	if auditRequested && policy.Config.FullAdvisorySuiteSHA256 != "" {
 		projection := unavailableControls("subject-not-verified")
 		audit = &projection
 		*request.controlEvidence = audit
+		if auditWorkspaceErr != nil {
+			return nil, auditWorkspaceErr
+		}
+		if !runtimeContext.Config.TestMode {
+			if err := rejectSummaryEnvironment(); err != nil {
+				return nil, err
+			}
+		}
+		if !summaryGitVersion.MatchString(runtimeIdentity.Git.Version) {
+			return nil, fail("trust", "git-bootstrap-insecure")
+		}
+		repository.workspace = auditWorkspace
+		if err := repository.assertNoReplacementMetadata(); err != nil {
+			return nil, err
+		}
+		summaryOnly = true
 		if runtimeContext.Config.summaryIdentity == nil {
 			runtimeContext.Config.summaryIdentity = &summaryIdentityRecorder{}
 		}

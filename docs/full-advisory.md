@@ -23,6 +23,11 @@ security-guard scan full --ref "$(git rev-parse --verify HEAD)"
 In an opted-in repository the default output emits one
 [`security-guard/audit` v1 JSON line](../schemas/audit.schema.json).
 `scan` is the original local scan summary; `controlEvidence` is separate.
+The audit uses the same canonical checkout and path-free scope rules as
+`summary-json`. Verified Gitleaks current-source paths are included in scope
+counts and digests, not published. Findings and other metadata still get
+their normal redaction checks; a redaction failure leaves the controls
+`not-observed` and does not become an accepted scan.
 Explicit `--format human`, `json`, `summary-json`, and `sarif` remain
 scanner-only for existing consumers. The default format is unchanged
 without the committed option. Staged scans, full-history scans, and
